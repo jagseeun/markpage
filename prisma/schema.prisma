@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  provider      String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  accounts       Account[]
+  sessions       Session[]
+  documents      Document[]
+  readingHistory ReadingHistory[]
+  syncQueue      SyncQueue[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String  @map("user_id") @db.Uuid
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id") @db.Uuid
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Document {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  hash       String
+  title      String?
+  totalPages Int?     @map("total_pages")
+  viewMode   String   @default("paged") @map("view_mode")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  highlights     Highlight[]
+  readingHistory ReadingHistory[]
+
+  @@unique([userId, hash])
+  @@map("documents")
+}
+
+model Highlight {
+  id            String   @id @default(uuid()) @db.Uuid
+  docId         String   @map("doc_id") @db.Uuid
+  page          Int
+  startNodePath String   @map("start_node_path")
+  startOffset   Int      @map("start_offset")
+  endNodePath   String   @map("end_node_path")
+  endOffset     Int      @map("end_offset")
+  color         String   @default("yellow")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  document Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@index([docId, page])
+  @@map("highlights")
+}
+
+model ReadingHistory {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  docId      String   @map("doc_id") @db.Uuid
+  lastPage   Int      @default(1) @map("last_page")
+  lastReadAt DateTime @default(now()) @map("last_read_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, docId])
+  @@map("reading_history")
+}
+
+model SyncQueue {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  payload   Json
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sync_queue")
+}

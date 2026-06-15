@@ -1,0 +1,971 @@
+"use client";
+
+import styled from "@emotion/styled";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Bookmark,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  HelpCircle,
+  Home,
+  List,
+  MoreHorizontal,
+  Settings,
+  StickyNote,
+  X
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { getCopy } from "@/lib/client/i18n";
+import type { ReaderSettings } from "@/lib/client/settings";
+import type { HighlightColor, HighlightRecord, HighlightRange } from "@/lib/highlights/types";
+import type { MarkdownPage } from "@/lib/markdown/types";
+
+import { MarkdownPageView } from "./MarkdownPageView";
+
+const EMPTY_HIGHLIGHTS: HighlightRecord[] = [];
+
+type ViewerScreenProps = {
+  title: string;
+  pages: MarkdownPage[];
+  currentPage: number;
+  settings: ReaderSettings;
+  highlights: HighlightRecord[];
+  initialScrollRatio: number;
+  bookmarked: boolean;
+  onPageChange: (page: number) => void;
+  onScrollRatioChange: (ratio: number) => void;
+  onBackHome: () => void;
+  onOpenNotes: () => void;
+  onOpenBookmarks: () => void;
+  onToggleBookmark: () => void;
+  onOpenDocumentEditor: () => void;
+  onOpenSettings: () => void;
+  onCreateHighlight: (page: number, range: HighlightRange, color: HighlightColor) => void;
+  onDeleteHighlight: (highlightId: string) => void;
+};
+
+export function ViewerScreen({
+  title,
+  pages,
+  currentPage,
+  settings,
+  highlights,
+  initialScrollRatio,
+  bookmarked,
+  onPageChange,
+  onScrollRatioChange,
+  onBackHome,
+  onOpenNotes,
+  onOpenBookmarks,
+  onToggleBookmark,
+  onOpenDocumentEditor,
+  onOpenSettings,
+  onCreateHighlight,
+  onDeleteHighlight
+}: ViewerScreenProps) {
+  const text = getCopy(settings.language);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const suppressPageClickUntilRef = useRef(0);
+  const [menuCollapsed, setMenuCollapsed] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const current = pages[Math.max(0, currentPage - 1)] ?? pages[0];
+  const shortcutText = settings.language === "ko" ? koShortcutText : enShortcutText;
+  const progress = pages.length > 0 ? Math.round((currentPage / pages.length) * 100) : 0;
+  const highlightsByPage = useMemo(() => {
+    const grouped = new Map<number, HighlightRecord[]>();
+    highlights.forEach((highlight) => {
+      grouped.set(highlight.page, [...(grouped.get(highlight.page) ?? []), highlight]);
+    });
+    return grouped;
+  }, [highlights]);
+  const progressLabel = useMemo(() => {
+    if (settings.progressMode === "percent") {
+      return `${progress}%`;
+    }
+    if (settings.progressMode === "page") {
+      return `${currentPage} / ${pages.length}`;
+    }
+    return `${progress}% | ${currentPage} / ${pages.length}`;
+  }, [currentPage, pages.length, progress, settings.progressMode]);
+
+  const go = useCallback((delta: number) => {
+    onPageChange(clampPage(currentPage + delta, pages.length));
+  }, [currentPage, onPageChange, pages.length]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isTypingTarget(event.target)) {
+        return;
+      }
+
+      if (event.key === "Escape") {
+        setActionsOpen(false);
+        setHelpOpen(false);
+        return;
+      }
+
+      if (event.key === "?" || event.key === "/") {
+        event.preventDefault();
+        setHelpOpen(true);
+        return;
+      }
+
+      if (event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        onOpenNotes();
+        return;
+      }
+
+      if (event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        onOpenSettings();
+        return;
+      }
+
+      if (event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        onToggleBookmark();
+        return;
+      }
+
+      if (event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        onOpenBookmarks();
+        return;
+      }
+
+      if (settings.viewMode === "paged") {
+        if (event.key === "ArrowRight") {
+          go(1);
+        }
+        if (event.key === "ArrowLeft") {
+          go(-1);
+        }
+      }
+
+      if (settings.viewMode === "scroll") {
+        if (event.key === "PageDown") {
+          go(1);
+          scrollRef.current?.querySelector(`[data-page-index="${clampPage(currentPage + 1, pages.length)}"]`)?.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+          });
+        }
+        if (event.key === "PageUp") {
+          go(-1);
+          scrollRef.current?.querySelector(`[data-page-index="${clampPage(currentPage - 1, pages.length)}"]`)?.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+          });
+        }
+      }
+    };
+
+    const onMouseUp = (event: MouseEvent) => {
+      if (settings.viewMode !== "paged") {
+        return;
+      }
+      if (event.button === 3) {
+        go(-1);
+      }
+      if (event.button === 4) {
+        go(1);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [
+    currentPage,
+    go,
+    onOpenBookmarks,
+    onOpenNotes,
+    onOpenSettings,
+    onToggleBookmark,
+    pages.length,
+    settings.viewMode
+  ]);
+
+  useEffect(() => {
+    if (settings.viewMode !== "scroll") {
+      return;
+    }
+
+    const root = scrollRef.current;
+    if (!root) {
+      return;
+    }
+
+    const onScroll = () => {
+      const pageNodes = Array.from(root.querySelectorAll<HTMLElement>("[data-page-index]"));
+      const top = root.scrollTop + 120;
+      const active = pageNodes
+        .filter((node) => node.offsetTop <= top)
+        .at(-1)
+        ?.dataset.pageIndex;
+
+      if (active) {
+        const nextPage = Number(active);
+        if (nextPage !== currentPage) {
+          onPageChange(nextPage);
+        }
+      }
+    };
+
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => root.removeEventListener("scroll", onScroll);
+  }, [currentPage, onPageChange, settings.viewMode]);
+
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const runAction = (action: () => void) => {
+    action();
+    setActionsOpen(false);
+  };
+
+  return (
+    <ViewerShell data-theme={settings.theme} data-menu-collapsed={menuCollapsed}>
+      {menuCollapsed ? (
+        <ExpandMenuButton type="button" onClick={() => setMenuCollapsed(false)} aria-label={text.expandMenu}>
+          <ChevronDown size={18} />
+        </ExpandMenuButton>
+      ) : (
+        <TopBar>
+          <button type="button" onClick={onBackHome} aria-label={text.backHome}>
+            <Home size={18} />
+          </button>
+          <TitleBlock>
+            <strong>{title}</strong>
+            <span>{current?.title ?? text.untitled}</span>
+          </TitleBlock>
+          <TopActions>
+            <ProgressText>{progressLabel}</ProgressText>
+            <button type="button" onClick={() => setHelpOpen(true)} aria-label={shortcutText.openHelp} title={shortcutText.help}>
+              <HelpCircle size={18} />
+            </button>
+            <ActionMenuRoot>
+              <button
+                type="button"
+                onClick={() => setActionsOpen((open) => !open)}
+                aria-label={shortcutText.moreActions}
+                title={shortcutText.moreActions}
+              >
+                <MoreHorizontal size={18} />
+              </button>
+              {actionsOpen ? (
+                <ActionMenu>
+                  <button type="button" onClick={() => runAction(onOpenNotes)}>
+                    <StickyNote size={16} />
+                    <span>{text.notes}</span>
+                    <kbd>N</kbd>
+                  </button>
+                  <button type="button" onClick={() => runAction(onToggleBookmark)} data-active={bookmarked}>
+                    <Bookmark size={16} fill={bookmarked ? "currentColor" : "none"} />
+                    <span>{text.bookmarks}</span>
+                    <kbd>B</kbd>
+                  </button>
+                  <button type="button" onClick={() => runAction(onOpenBookmarks)}>
+                    <List size={16} />
+                    <span>{shortcutText.bookmarkList}</span>
+                    <kbd>F</kbd>
+                  </button>
+                  <button type="button" onClick={() => runAction(onOpenDocumentEditor)}>
+                    <Edit3 size={16} />
+                    <span>{text.editDocument}</span>
+                  </button>
+                  <button type="button" onClick={() => runAction(onOpenSettings)}>
+                    <Settings size={16} />
+                    <span>{text.settings}</span>
+                    <kbd>S</kbd>
+                  </button>
+                  <button type="button" onClick={() => runAction(() => setMenuCollapsed(true))}>
+                    <X size={16} />
+                    <span>{text.collapseMenu}</span>
+                  </button>
+                </ActionMenu>
+              ) : null}
+            </ActionMenuRoot>
+          </TopActions>
+        </TopBar>
+      )}
+      <ProgressBar>
+        <span style={{ width: `${progress}%` }} />
+      </ProgressBar>
+
+      {settings.viewMode === "paged" ? (
+        <PagedViewport
+          onClick={(event) => {
+            const target = event.target as HTMLElement;
+            if (target.closest("a, button, input, textarea, select, mark")) {
+              return;
+            }
+
+            if (Date.now() < suppressPageClickUntilRef.current || window.getSelection()?.toString().trim()) {
+              return;
+            }
+
+            const xRatio = event.clientX / Math.max(window.innerWidth, 1);
+            if (xRatio <= 0.3) {
+              go(-1);
+            }
+            if (xRatio >= 0.7) {
+              go(1);
+            }
+          }}
+          onPointerDown={(event) => {
+            touchStart.current = { x: event.clientX, y: event.clientY };
+          }}
+          onPointerUp={(event) => {
+            const start = touchStart.current;
+            touchStart.current = null;
+            if (!start) {
+              return;
+            }
+            const dx = event.clientX - start.x;
+            const dy = event.clientY - start.y;
+            const distance = Math.hypot(dx, dy);
+            const angle = Math.abs((Math.atan2(dy, dx) * 180) / Math.PI);
+            const horizontal = angle <= 30 || angle >= 150;
+
+            if (distance > 6 || window.getSelection()?.toString().trim()) {
+              suppressPageClickUntilRef.current = Date.now() + 450;
+            }
+
+            if (Math.abs(dx) >= 50 && horizontal) {
+              if (window.getSelection()?.toString().trim()) {
+                return;
+              }
+              go(dx < 0 ? 1 : -1);
+            }
+          }}
+        >
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={current?.index ?? 1}
+              initial={{ x: 80, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -80, opacity: 0 }}
+              transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
+            >
+              {current ? (
+                <MarkdownPageView
+                  page={current}
+                  settings={settings}
+                  highlights={highlightsByPage.get(current.index) ?? EMPTY_HIGHLIGHTS}
+                  restoreScrollRatio={initialScrollRatio}
+                  onScrollRatioChange={onScrollRatioChange}
+                  onCreateHighlight={onCreateHighlight}
+                  onDeleteHighlight={onDeleteHighlight}
+                />
+              ) : null}
+            </motion.div>
+          </AnimatePresence>
+          {settings.pagerPosition === "sides" ? (
+            <SidePager>
+              <button
+                type="button"
+                data-side="left"
+                onClick={() => go(-1)}
+                disabled={currentPage <= 1}
+                aria-label={text.previousPage}
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <PageBubble>
+                {currentPage} / {pages.length}
+              </PageBubble>
+              <button
+                type="button"
+                data-side="right"
+                onClick={() => go(1)}
+                disabled={currentPage >= pages.length}
+                aria-label={text.nextPage}
+              >
+                <ChevronRight size={22} />
+              </button>
+            </SidePager>
+          ) : (
+            <FloatingPager data-position={settings.pagerPosition}>
+              <button type="button" onClick={() => go(-1)} disabled={currentPage <= 1} aria-label={text.previousPage}>
+                <ChevronLeft size={18} />
+              </button>
+              <span>
+                {currentPage} / {pages.length}
+              </span>
+              <button type="button" onClick={() => go(1)} disabled={currentPage >= pages.length} aria-label={text.nextPage}>
+                <ChevronRight size={18} />
+              </button>
+            </FloatingPager>
+          )}
+        </PagedViewport>
+      ) : (
+        <ScrollViewport ref={scrollRef}>
+          {pages.map((page) => (
+            <ScrollPage key={page.index} data-page-index={page.index}>
+              <PageDivider>
+                <span>
+                  {text.page} {page.index}
+                </span>
+              </PageDivider>
+              <MarkdownPageView
+                page={page}
+                settings={settings}
+                highlights={highlightsByPage.get(page.index) ?? EMPTY_HIGHLIGHTS}
+                restoreScrollRatio={page.index === currentPage ? initialScrollRatio : 0}
+                onScrollRatioChange={page.index === currentPage ? onScrollRatioChange : undefined}
+                onCreateHighlight={onCreateHighlight}
+                onDeleteHighlight={onDeleteHighlight}
+              />
+            </ScrollPage>
+          ))}
+        </ScrollViewport>
+      )}
+      {helpOpen ? <ShortcutHelp text={shortcutText} onClose={() => setHelpOpen(false)} /> : null}
+    </ViewerShell>
+  );
+}
+
+function clampPage(page: number, total: number) {
+  return Math.min(Math.max(page, 1), Math.max(total, 1));
+}
+
+function isTypingTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
+}
+
+
+const koShortcutText = {
+  help: "\uB3C4\uC6C0\uB9D0",
+  openHelp: "\uB3C4\uC6C0\uB9D0 \uC5F4\uAE30",
+  closeHelp: "\uB3C4\uC6C0\uB9D0 \uB2EB\uAE30",
+  moreActions: "\uB354\uBCF4\uAE30",
+  bookmarkList: "\uC990\uACA8\uCC3E\uAE30 \uBAA9\uB85D",
+  title: "\uB2E8\uCD95\uD0A4",
+  hint: "\uC785\uB825\uCC3D\uC5D0 \uCEE4\uC11C\uAC00 \uC788\uC744 \uB54C\uB294 \uB2E8\uCD95\uD0A4\uAC00 \uAEBC\uC9D1\uB2C8\uB2E4.",
+  rows: [
+    ["Left / Right", "\uC774\uC804/\uB2E4\uC74C \uD398\uC774\uC9C0"],
+    ["PageUp / PageDown", "\uC2A4\uD06C\uB864 \uBAA8\uB4DC\uC5D0\uC11C \uD398\uC774\uC9C0 \uC774\uB3D9"],
+    ["N", "\uBA54\uBAA8 \uC5F4\uAE30/\uB2EB\uAE30"],
+    ["H", "\uC120\uD0DD\uD55C \uD14D\uC2A4\uD2B8\uC758 \uD558\uC774\uB77C\uC774\uD2B8 \uBA54\uB274"],
+    ["1 / 2 / 3 / 4", "\uB178\uB791/\uCD08\uB85D/\uD30C\uB791/\uBE68\uAC15 \uD558\uC774\uB77C\uC774\uD2B8"],
+    ["B", "\uD604\uC7AC \uD398\uC774\uC9C0 \uC990\uACA8\uCC3E\uAE30"],
+    ["F", "\uC990\uACA8\uCC3E\uAE30 \uBAA9\uB85D"],
+    ["S", "\uC124\uC815 \uC5F4\uAE30"],
+    ["? or /", "\uB3C4\uC6C0\uB9D0 \uC5F4\uAE30"],
+    ["Esc", "\uBA54\uB274 \uB2EB\uAE30 \uB610\uB294 \uC120\uD0DD \uD574\uC81C"]
+  ]
+};
+
+const enShortcutText = {
+  help: "Help",
+  openHelp: "Open help",
+  closeHelp: "Close help",
+  moreActions: "More actions",
+  bookmarkList: "Bookmark list",
+  title: "Shortcuts",
+  hint: "Shortcuts are disabled while typing in an input.",
+  rows: [
+    ["Left / Right", "Previous/next page"],
+    ["PageUp / PageDown", "Move pages in scroll mode"],
+    ["N", "Open/close notes"],
+    ["H", "Open highlight menu for selected text"],
+    ["1 / 2 / 3 / 4", "Yellow/green/blue/red highlight"],
+    ["B", "Bookmark current page"],
+    ["F", "Bookmark list"],
+    ["S", "Open settings"],
+    ["? or /", "Open help"],
+    ["Esc", "Close menus or clear selection"]
+  ]
+};
+
+function ShortcutHelp({
+  text,
+  onClose
+}: {
+  text: typeof koShortcutText;
+  onClose: () => void;
+}) {
+  return (
+    <HelpOverlay onMouseDown={onClose}>
+      <HelpPanel onMouseDown={(event) => event.stopPropagation()}>
+        <HelpHeader>
+          <strong>{text.title}</strong>
+          <button type="button" onClick={onClose} aria-label={text.closeHelp}>
+            <X size={17} />
+          </button>
+        </HelpHeader>
+        <ShortcutList>
+          {text.rows.map(([key, description]) => (
+            <ShortcutRow key={key}>
+              <kbd>{key}</kbd>
+              <span>{description}</span>
+            </ShortcutRow>
+          ))}
+        </ShortcutList>
+        <HelpHint>{text.hint}</HelpHint>
+      </HelpPanel>
+    </HelpOverlay>
+  );
+}
+
+const ViewerShell = styled.div`
+  --reader-topbar-height: 64px;
+
+  min-height: 100vh;
+  background: var(--app-bg);
+  color: var(--text);
+
+  &[data-menu-collapsed="true"] {
+    --reader-topbar-height: 0px;
+  }
+
+  @media (max-width: 760px) {
+    --reader-topbar-height: 56px;
+  }
+`;
+
+const TopBar = styled.header`
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: var(--reader-topbar-height);
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--app-bg) 92%, transparent);
+  padding: 0 1rem;
+  backdrop-filter: blur(12px);
+
+  button {
+    display: inline-grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  button[data-active="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  @media (max-width: 760px) {
+    gap: 0.5rem;
+    padding: 0 0.65rem;
+
+    button {
+      width: 34px;
+      height: 34px;
+    }
+  }
+`;
+
+const TitleBlock = styled.div`
+  min-width: 0;
+
+  strong,
+  span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+`;
+
+const TopActions = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+
+  @media (max-width: 760px) {
+    gap: 0.35rem;
+  }
+`;
+
+const ActionMenuRoot = styled.div`
+  position: relative;
+`;
+
+const ActionMenu = styled.div`
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 45;
+  display: grid;
+  width: min(260px, calc(100vw - 1rem));
+  gap: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  padding: 0.4rem;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(14px);
+
+  button {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.55rem;
+    width: 100%;
+    height: auto;
+    min-height: 36px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    padding: 0 0.55rem;
+    text-align: left;
+  }
+
+  button:hover,
+  button[data-active="true"] {
+    background: var(--accent-soft);
+  }
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  kbd {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--muted);
+    padding: 0.05rem 0.32rem;
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+`;
+
+const HelpOverlay = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(15, 23, 42, 0.18);
+  padding: 1rem;
+`;
+
+const HelpPanel = styled.section`
+  display: grid;
+  gap: 0.8rem;
+  width: min(440px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 95%, transparent);
+  color: var(--text);
+  padding: 0.9rem;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(16px);
+`;
+
+const HelpHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+
+  button {
+    display: inline-grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--app-bg);
+    color: var(--text);
+    cursor: pointer;
+  }
+`;
+
+const ShortcutList = styled.div`
+  display: grid;
+  gap: 0.35rem;
+`;
+
+const ShortcutRow = styled.div`
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 32px;
+  border-radius: 8px;
+  padding: 0.2rem 0.25rem;
+
+  kbd {
+    justify-self: start;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--app-bg);
+    color: var(--text);
+    padding: 0.18rem 0.45rem;
+    font-size: 0.78rem;
+    font-weight: 800;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 0.86rem;
+    line-height: 1.35;
+  }
+
+  @media (max-width: 420px) {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+`;
+
+const HelpHint = styled.p`
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+`;
+
+const ProgressText = styled.span`
+  color: var(--muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
+
+  @media (max-width: 640px) {
+    max-width: 70px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+`;
+
+const ExpandMenuButton = styled.button`
+  position: fixed;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 35;
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+`;
+
+const ProgressBar = styled.div`
+  position: sticky;
+  top: var(--reader-topbar-height);
+  z-index: 19;
+  height: 3px;
+  background: var(--line);
+
+  span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 180ms ease;
+  }
+`;
+
+const PagedViewport = styled.main`
+  position: relative;
+  overflow: hidden;
+`;
+
+const FloatingPager = styled.div`
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  padding: 0.4rem;
+  transform: translateX(-50%);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(14px);
+
+  &[data-position="corner"] {
+    right: 1.25rem;
+    left: auto;
+    bottom: 1.25rem;
+    transform: none;
+    background: var(--panel);
+  }
+
+  button {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--app-bg);
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+  }
+
+  span {
+    min-width: 74px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+
+  @media (max-width: 760px) {
+    bottom: 0.75rem;
+    gap: 0.35rem;
+    padding: 0.32rem;
+
+    &[data-position="corner"] {
+      right: 50%;
+      transform: translateX(50%);
+    }
+
+    button {
+      width: 32px;
+      height: 32px;
+    }
+
+    span {
+      min-width: 66px;
+      font-size: 0.82rem;
+    }
+  }
+`;
+
+const SidePager = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+
+  button {
+    position: fixed;
+    top: 50%;
+    display: inline-grid;
+    width: 46px;
+    height: 54px;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--panel) 72%, transparent);
+    color: var(--text);
+    cursor: pointer;
+    transform: translateY(-50%);
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    backdrop-filter: blur(14px);
+    pointer-events: auto;
+  }
+
+  button[data-side="left"] {
+    left: clamp(0.55rem, 2vw, 1.25rem);
+  }
+
+  button[data-side="right"] {
+    right: clamp(0.55rem, 2vw, 1.25rem);
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.38;
+  }
+
+  @media (max-width: 760px) {
+    button {
+      width: 40px;
+      height: 48px;
+    }
+  }
+`;
+
+const PageBubble = styled.span`
+  position: fixed;
+  left: 50%;
+  bottom: 0.9rem;
+  min-width: 78px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  color: var(--muted);
+  padding: 0.52rem 0.7rem;
+  text-align: center;
+  font-size: 0.86rem;
+  transform: translateX(-50%);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+`;
+
+const ScrollViewport = styled.main`
+  height: calc(100vh - var(--reader-topbar-height) - 3px);
+  overflow-y: auto;
+  scroll-behavior: smooth;
+`;
+
+const ScrollPage = styled.section`
+  min-height: 76vh;
+`;
+
+const PageDivider = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(780px, calc(100vw - 3rem));
+  margin: 0 auto;
+  color: var(--muted);
+  font-size: 0.82rem;
+
+  @media (max-width: 980px) {
+    width: min(660px, calc(100vw - 4rem));
+  }
+
+  @media (max-width: 760px) {
+    width: calc(100vw - 2.5rem);
+  }
+
+  @media (max-width: 640px) {
+    width: calc(100vw - 2rem);
+  }
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+`;
