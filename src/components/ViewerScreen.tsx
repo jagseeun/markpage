@@ -26,6 +26,9 @@ import type { MarkdownPage } from "@/lib/markdown/types";
 import { MarkdownPageView } from "./MarkdownPageView";
 
 const EMPTY_HIGHLIGHTS: HighlightRecord[] = [];
+const EDGE_PAGE_CLICK_RATIO = 0.12;
+const SWIPE_PAGE_THRESHOLD_PX = 90;
+const SWIPE_MAX_ANGLE_DEGREES = 22;
 
 type ViewerScreenProps = {
   title: string;
@@ -69,6 +72,7 @@ export function ViewerScreen({
   const text = getCopy(settings.language);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const suppressPageClickUntilRef = useRef(0);
+  const restoredScrollKeyRef = useRef<string>();
   const [menuCollapsed, setMenuCollapsed] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -205,6 +209,9 @@ export function ViewerScreen({
     }
 
     const onScroll = () => {
+      const maxScroll = Math.max(root.scrollHeight - root.clientHeight, 0);
+      onScrollRatioChange(maxScroll > 0 ? root.scrollTop / maxScroll : 0);
+
       const pageNodes = Array.from(root.querySelectorAll<HTMLElement>("[data-page-index]"));
       const top = root.scrollTop + 120;
       const active = pageNodes
@@ -222,7 +229,31 @@ export function ViewerScreen({
 
     root.addEventListener("scroll", onScroll, { passive: true });
     return () => root.removeEventListener("scroll", onScroll);
-  }, [currentPage, onPageChange, settings.viewMode]);
+  }, [currentPage, onPageChange, onScrollRatioChange, settings.viewMode]);
+
+  useEffect(() => {
+    if (settings.viewMode !== "scroll" || initialScrollRatio <= 0) {
+      return;
+    }
+
+    const root = scrollRef.current;
+    if (!root) {
+      return;
+    }
+
+    const restoreKey = `${pages.length}:${initialScrollRatio.toFixed(4)}`;
+    if (restoredScrollKeyRef.current === restoreKey) {
+      return;
+    }
+
+    restoredScrollKeyRef.current = restoreKey;
+    const frame = window.requestAnimationFrame(() => {
+      const maxScroll = Math.max(root.scrollHeight - root.clientHeight, 0);
+      root.scrollTop = maxScroll * Math.min(Math.max(initialScrollRatio, 0), 1);
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [initialScrollRatio, pages.length, settings.viewMode]);
 
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const runAction = (action: () => void) => {
@@ -312,10 +343,10 @@ export function ViewerScreen({
             }
 
             const xRatio = event.clientX / Math.max(window.innerWidth, 1);
-            if (xRatio <= 0.3) {
+            if (xRatio <= EDGE_PAGE_CLICK_RATIO) {
               go(-1);
             }
-            if (xRatio >= 0.7) {
+            if (xRatio >= 1 - EDGE_PAGE_CLICK_RATIO) {
               go(1);
             }
           }}
@@ -342,13 +373,13 @@ export function ViewerScreen({
             const dy = event.clientY - start.y;
             const distance = Math.hypot(dx, dy);
             const angle = Math.abs((Math.atan2(dy, dx) * 180) / Math.PI);
-            const horizontal = angle <= 30 || angle >= 150;
+            const horizontal = angle <= SWIPE_MAX_ANGLE_DEGREES || angle >= 180 - SWIPE_MAX_ANGLE_DEGREES;
 
-            if (distance > 6 || window.getSelection()?.toString().trim()) {
-              suppressPageClickUntilRef.current = Date.now() + 450;
+            if (distance > 3 || window.getSelection()?.toString().trim()) {
+              suppressPageClickUntilRef.current = Date.now() + 650;
             }
 
-            if (Math.abs(dx) >= 50 && horizontal) {
+            if (Math.abs(dx) >= SWIPE_PAGE_THRESHOLD_PX && horizontal) {
               if (window.getSelection()?.toString().trim()) {
                 return;
               }
@@ -368,6 +399,7 @@ export function ViewerScreen({
                 <MarkdownPageView
                   page={current}
                   settings={settings}
+                  viewMode={settings.viewMode}
                   highlights={highlightsByPage.get(current.index) ?? EMPTY_HIGHLIGHTS}
                   restoreScrollRatio={initialScrollRatio}
                   onScrollRatioChange={onScrollRatioChange}
@@ -427,6 +459,7 @@ export function ViewerScreen({
               <MarkdownPageView
                 page={page}
                 settings={settings}
+                viewMode={settings.viewMode}
                 highlights={highlightsByPage.get(page.index) ?? EMPTY_HIGHLIGHTS}
                 restoreScrollRatio={page.index === currentPage ? initialScrollRatio : 0}
                 onScrollRatioChange={page.index === currentPage ? onScrollRatioChange : undefined}

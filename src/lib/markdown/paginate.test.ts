@@ -108,7 +108,7 @@ describe("paginateBlocks", () => {
     expect(pages[1].blocks.map((item) => item.id)).toEqual(["h2c", "p3"]);
   });
 
-  it("moves unbreakable code blocks as a whole when they overflow", () => {
+  it("keeps unbreakable code blocks with surrounding content instead of creating an overflow page", () => {
     const blocks = [
       block("h1", "heading", "# Intro", "Intro", 1),
       block("p1", "paragraph", "Content before code.", "Content before code."),
@@ -124,9 +124,8 @@ describe("paginateBlocks", () => {
       }
     });
 
-    expect(pages).toHaveLength(2);
-    expect(pages[1].blocks).toHaveLength(1);
-    expect(pages[1].blocks[0].id).toBe("code1");
+    expect(pages).toHaveLength(1);
+    expect(pages[0].blocks.map((item) => item.id)).toEqual(["h1", "p1", "code1"]);
   });
 
   it("keeps an H1 with a following code block instead of orphaning the title", () => {
@@ -147,7 +146,7 @@ describe("paginateBlocks", () => {
     expect(pages[0].blocks.map((item) => item.id)).toEqual(["h1", "code1"]);
   });
 
-  it("moves a heading to the next page when its following content would not fit", () => {
+  it("keeps H3 content on the current page even when estimated height overflows", () => {
     const blocks = [
       block("h1", "heading", "# Intro", "Intro", 1),
       block("p1", "paragraph", "Opening content.", "Opening content."),
@@ -165,12 +164,11 @@ describe("paginateBlocks", () => {
       }
     });
 
-    expect(pages).toHaveLength(2);
-    expect(pages[0].blocks.map((item) => item.id)).toEqual(["h1", "p1"]);
-    expect(pages[1].blocks.map((item) => item.id)).toEqual(["h3", "p2"]);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].blocks.map((item) => item.id)).toEqual(["h1", "p1", "h3", "p2"]);
   });
 
-  it("splits oversized paragraphs on readable sentence boundaries first", () => {
+  it("keeps oversized paragraphs intact so the reader can scroll inside the page", () => {
     const blocks = [
       block(
         "p1",
@@ -188,8 +186,8 @@ describe("paginateBlocks", () => {
       }
     });
 
-    expect(pages.length).toBeGreaterThan(1);
-    expect(pages.flatMap((page) => page.blocks).every((item) => item.raw.endsWith("."))).toBe(true);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].blocks.map((item) => item.id)).toEqual(["p1"]);
   });
 });
 

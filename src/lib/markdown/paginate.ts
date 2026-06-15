@@ -45,35 +45,12 @@ export function paginateBlocks(blocks: MarkdownBlock[], options: PaginationOptio
     });
   };
 
-  const appendBlock = (block: MarkdownBlock, measuredHeight?: number, nextBlock?: MarkdownBlock, nextMeasuredHeight?: number) => {
+  const appendBlock = (block: MarkdownBlock, measuredHeight?: number) => {
     const blockHeight = measuredHeight ?? estimateBlockHeight(block, fontSize);
 
     if (block.type === "heading" && block.depth === 1) {
       pushPage();
       currentTitle = block.text || currentTitle;
-    }
-
-    if (shouldKeepHeadingWithNextBlock(block, currentHeight, blockHeight, pageHeight, nextBlock, nextMeasuredHeight, fontSize)) {
-      pushPage();
-    }
-
-    if (blockHeight > pageHeight && !block.unbreakable) {
-      const fragments = splitOversizedBlock(block, Math.max(pageHeight - 40, 160), blockHeight, fontSize);
-      const proportionalFragmentHeight = Math.ceil(blockHeight / Math.max(fragments.length, 1));
-      fragments.forEach((fragment) =>
-        appendBlock(fragment, Math.max(estimateBlockHeight(fragment, fontSize), proportionalFragmentHeight))
-      );
-      return;
-    }
-
-    if (current.length > 0 && currentHeight + blockHeight > pageHeight) {
-      if (isHeadingOnlyPage(current)) {
-        current.push(block);
-        currentHeight += blockHeight;
-        return;
-      }
-
-      pushPage();
     }
 
     current.push(block);
@@ -114,12 +91,7 @@ export function paginateBlocks(blocks: MarkdownBlock[], options: PaginationOptio
       continue;
     }
 
-    appendBlock(
-      block,
-      options.blockHeights?.[block.id],
-      blocks[index + 1],
-      blocks[index + 1] ? options.blockHeights?.[blocks[index + 1].id] : undefined
-    );
+    appendBlock(block, options.blockHeights?.[block.id]);
   }
   pushPage();
 

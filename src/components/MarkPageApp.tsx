@@ -587,6 +587,9 @@ export function MarkPageApp() {
     }
 
     setSettings(next);
+    saveSettings(next);
+    document.documentElement.dataset.theme = next.theme;
+    document.documentElement.lang = next.language;
     if (activeDocument?.serverId && status === "authenticated") {
       fetch(`/api/documents/${activeDocument.serverId}`, {
         method: "PATCH",

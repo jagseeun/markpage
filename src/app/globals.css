@@ -184,23 +184,23 @@ textarea {
 }
 
 :root[data-theme="dark"] ::highlight(markpage-yellow) {
-  background-color: rgba(255, 225, 74, 0.42);
-  text-shadow: 0 0 10px rgba(255, 225, 74, 0.46);
+  color: #071015;
+  background-color: rgba(255, 234, 88, 0.74);
 }
 
 :root[data-theme="dark"] ::highlight(markpage-green) {
-  background-color: rgba(64, 255, 170, 0.34);
-  text-shadow: 0 0 10px rgba(64, 255, 170, 0.42);
+  color: #071015;
+  background-color: rgba(57, 255, 180, 0.62);
 }
 
 :root[data-theme="dark"] ::highlight(markpage-blue) {
-  background-color: rgba(78, 190, 255, 0.34);
-  text-shadow: 0 0 10px rgba(78, 190, 255, 0.42);
+  color: #071015;
+  background-color: rgba(56, 189, 248, 0.64);
 }
 
 :root[data-theme="dark"] ::highlight(markpage-red) {
-  background-color: rgba(255, 92, 124, 0.34);
-  text-shadow: 0 0 10px rgba(255, 92, 124, 0.42);
+  color: #071015;
+  background-color: rgba(255, 91, 125, 0.64);
 }
 
 .code-block-shell {

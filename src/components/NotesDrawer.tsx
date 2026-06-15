@@ -2,7 +2,7 @@
 
 import styled from "@emotion/styled";
 import { Plus, Save, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { getCopy } from "@/lib/client/i18n";
 import {
@@ -61,12 +61,28 @@ function getNoteCopy(language: LanguageMode) {
   };
 }
 
+function defaultBoardPosition() {
+  const width = 360;
+  return clampBoardPosition(window.innerWidth - width - 14, 92, width, 520);
+}
+
+function clampBoardPosition(x: number, y: number, width: number, height: number) {
+  const padding = 12;
+  return {
+    x: Math.min(Math.max(x, padding), Math.max(padding, window.innerWidth - width - padding)),
+    y: Math.min(Math.max(y, padding), Math.max(padding, window.innerHeight - Math.min(height, window.innerHeight - padding * 2) - padding))
+  };
+}
+
 export function NotesDrawer({ open, language, documentHash, documentTitle, currentPage = 1, totalPages = 1, onClose }: NotesDrawerProps) {
   const text = getCopy(language);
   const noteText = getNoteCopy(language);
+  const boardRef = useRef<HTMLElement | null>(null);
+  const dragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
   const [scope, setScope] = useState<NoteScope>("global");
   const [notes, setNotes] = useState<StickyNoteRecord[]>([]);
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
+  const [boardPosition, setBoardPosition] = useState<{ x: number; y: number } | null>(null);
   const documentTabDisabled = !documentHash;
   const storageHash = scope === "document" ? documentHash : undefined;
   const subtitle = scope === "document" && documentTitle ? documentTitle : text.noteSavedLocally;
@@ -86,8 +102,38 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, curre
       return;
     }
 
+    setBoardPosition((position) => position ?? defaultBoardPosition());
     setNotes(loadStickyNotes(scope, storageHash));
   }, [open, scope, storageHash]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const onPointerMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) {
+        return;
+      }
+
+      const board = boardRef.current;
+      const width = board?.offsetWidth ?? 360;
+      const height = board?.offsetHeight ?? 520;
+      setBoardPosition(clampBoardPosition(event.clientX - drag.offsetX, event.clientY - drag.offsetY, width, height));
+    };
+
+    const onPointerUp = () => {
+      dragRef.current = null;
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+  }, [open]);
 
   const sortedNotes = useMemo(
     () => [...notes].sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt)),
@@ -124,12 +170,30 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, curre
     persist(notes.filter((note) => note.id !== id));
   };
 
-  const saveNote = (id: string) => {
-    updateNote(id, {});
-    setSavedNoteId(id);
+  const saveNote = (note: StickyNoteRecord) => {
+    const startPage = note.startPage ?? clampPage(currentPage);
+    updateNote(note.id, scope === "document" ? { startPage, endPage: Math.max(startPage, clampPage(currentPage)) } : {});
+    setSavedNoteId(note.id);
     window.setTimeout(() => {
-      setSavedNoteId((current) => (current === id ? null : current));
+      setSavedNoteId((current) => (current === note.id ? null : current));
     }, 1200);
+  };
+
+  const startBoardDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("button, input, textarea, select")) {
+      return;
+    }
+
+    const rect = boardRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return;
+    }
+
+    dragRef.current = {
+      offsetX: event.clientX - rect.left,
+      offsetY: event.clientY - rect.top
+    };
   };
 
   if (!open) {
@@ -137,14 +201,18 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, curre
   }
 
   return (
-    <StickyBoard aria-label={text.notes}>
-      <BoardHeader>
+    <StickyBoard
+      ref={boardRef}
+      aria-label={text.notes}
+      style={boardPosition ? { left: boardPosition.x, top: boardPosition.y, right: "auto" } : undefined}
+    >
+      <BoardHeader onPointerDown={startBoardDrag}>
         <div>
           <strong>{text.notes}</strong>
           <span>{subtitle}</span>
         </div>
         <HeaderActions>
-          <button type="button" onClick={() => addNote(false)} aria-label={text.addNote}>
+          <button type="button" onClick={() => addNote(scope === "document")} aria-label={text.addNote}>
             <Plus size={17} />
           </button>
           <button type="button" onClick={onClose} aria-label={text.closeNotes}>
@@ -269,7 +337,7 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, curre
               />
               <NoteFooter>
                 <span>{savedNoteId === note.id ? noteText.saved : text.noteSavedLocally}</span>
-                <button type="button" onClick={() => saveNote(note.id)}>
+                <button type="button" onClick={() => saveNote(note)}>
                   <Save size={14} />
                   <span>{text.save}</span>
                 </button>
@@ -289,8 +357,8 @@ const StickyBoard = styled.aside`
   right: 0.85rem;
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr);
-  width: min(390px, calc(100vw - 1.5rem));
-  max-height: min(72vh, 680px);
+  width: min(360px, calc(100vw - 1.5rem));
+  max-height: min(64vh, 620px);
   border: 1px solid var(--line);
   border-radius: 8px;
   background: color-mix(in srgb, var(--panel) 88%, transparent);
@@ -306,6 +374,8 @@ const BoardHeader = styled.div`
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 0.65rem;
+  cursor: grab;
+  user-select: none;
 
   strong,
   span {

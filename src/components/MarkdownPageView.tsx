@@ -13,6 +13,7 @@ import { MarkdownContent } from "./MarkdownContent";
 type MarkdownPageViewProps = {
   page: MarkdownPage;
   settings: ReaderSettings;
+  viewMode?: ReaderSettings["viewMode"];
   highlights: HighlightRecord[];
   restoreScrollRatio?: number;
   onScrollRatioChange?: (ratio: number) => void;
@@ -32,6 +33,7 @@ const useBrowserLayoutEffect = typeof window === "undefined" ? useEffect : useLa
 export const MarkdownPageView = memo(function MarkdownPageView({
   page,
   settings,
+  viewMode = "paged",
   highlights,
   restoreScrollRatio = 0,
   onScrollRatioChange,
@@ -159,6 +161,7 @@ export const MarkdownPageView = memo(function MarkdownPageView({
       <PageContent
         ref={contentRef}
         className="markdown-body"
+        data-view-mode={viewMode}
         style={{ fontSize: settings.fontSize }}
         onScroll={(event) => {
           const element = event.currentTarget;
@@ -220,6 +223,14 @@ const PageContent = styled.article`
   &::-webkit-scrollbar-thumb {
     border-radius: 999px;
     background: var(--scroll-thumb);
+  }
+
+  &[data-view-mode="scroll"] {
+    height: auto;
+    min-height: auto;
+    overflow: visible;
+    padding-bottom: 2.75rem;
+    scrollbar-gutter: auto;
   }
 
   @media (max-width: 980px) {
