@@ -9,3 +9,5 @@ coverage
 prisma/dev.db
 dev-server*.log
 .tools
+
+.vercel
