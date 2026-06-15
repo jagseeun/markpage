@@ -173,14 +173,14 @@ export const MarkdownPageView = memo(function MarkdownPageView({
       </PageContent>
 
       {menuPosition ? (
-        <HighlightMenu style={{ left: menuPosition.x, top: menuPosition.y }}>
+        <HighlightMenu data-reader-interactive="true" style={{ left: menuPosition.x, top: menuPosition.y }}>
           {colors.map((color) => (
             <ColorButton key={color} type="button" colorName={color} onClick={() => applyHighlight(color)} />
           ))}
         </HighlightMenu>
       ) : null}
       {deleteMenu ? (
-        <HighlightDeleteMenu style={{ left: deleteMenu.x, top: deleteMenu.y }}>
+        <HighlightDeleteMenu data-reader-interactive="true" style={{ left: deleteMenu.x, top: deleteMenu.y }}>
           <button
             type="button"
             onClick={() => {

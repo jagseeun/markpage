@@ -347,7 +347,7 @@ export function MarkPageApp() {
     try {
       await task();
     } finally {
-      await wait(1200);
+      await wait(3000);
       setLoadingLabel(undefined);
     }
   }, []);
@@ -780,6 +780,8 @@ export function MarkPageApp() {
         language={settings.language}
         documentHash={activeDocument?.hash}
         documentTitle={activeDocumentTitle}
+        currentPage={currentPage}
+        totalPages={pages.length}
         onClose={() => setNotesOpen(false)}
       />
       <BookmarksPanel

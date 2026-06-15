@@ -183,13 +183,33 @@ textarea {
   background-color: rgba(255, 107, 107, 0.42);
 }
 
+:root[data-theme="dark"] ::highlight(markpage-yellow) {
+  background-color: rgba(255, 225, 74, 0.42);
+  text-shadow: 0 0 10px rgba(255, 225, 74, 0.46);
+}
+
+:root[data-theme="dark"] ::highlight(markpage-green) {
+  background-color: rgba(64, 255, 170, 0.34);
+  text-shadow: 0 0 10px rgba(64, 255, 170, 0.42);
+}
+
+:root[data-theme="dark"] ::highlight(markpage-blue) {
+  background-color: rgba(78, 190, 255, 0.34);
+  text-shadow: 0 0 10px rgba(78, 190, 255, 0.42);
+}
+
+:root[data-theme="dark"] ::highlight(markpage-red) {
+  background-color: rgba(255, 92, 124, 0.34);
+  text-shadow: 0 0 10px rgba(255, 92, 124, 0.42);
+}
+
 .code-block-shell {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
   border-left: 3px solid color-mix(in srgb, var(--accent) 70%, var(--line));
   border-radius: 8px;
   background: var(--code-panel);
-  margin: 1rem 0 1.1rem;
+  margin: 1rem 0.85rem 1.1rem 0;
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
 }
 
@@ -230,11 +250,12 @@ textarea {
 }
 
 .code-block-scroll {
-  max-height: min(38vh, 360px);
+  max-height: min(46vh, 460px);
   overflow: auto;
+  overscroll-behavior: contain;
   border-radius: 0;
   background: transparent;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
 }
 
 .code-block-scroll code,
@@ -347,5 +368,9 @@ textarea {
 
   .block-measurer {
     width: calc(100vw - 2rem);
+  }
+
+  .code-block-shell {
+    margin-right: 0;
   }
 }

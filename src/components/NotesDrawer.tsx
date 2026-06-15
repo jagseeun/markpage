@@ -1,7 +1,7 @@
 "use client";
 
 import styled from "@emotion/styled";
-import { Plus, Trash2, X } from "lucide-react";
+import { Plus, Save, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { getCopy } from "@/lib/client/i18n";
@@ -20,6 +20,8 @@ type NotesDrawerProps = {
   language: LanguageMode;
   documentHash?: string;
   documentTitle?: string;
+  currentPage?: number;
+  totalPages?: number;
   onClose: () => void;
 };
 
@@ -29,10 +31,42 @@ const sizeLabels: Record<StickyNoteSize, string> = {
   large: "L"
 };
 
-export function NotesDrawer({ open, language, documentHash, documentTitle, onClose }: NotesDrawerProps) {
+function getNoteCopy(language: LanguageMode) {
+  if (language === "en") {
+    return {
+      menu: "Note menu",
+      currentPageNote: "Current page note",
+      newNote: "New note",
+      noteTitle: "Note title",
+      titlePlaceholder: "Title",
+      pageRange: "Page range",
+      from: "From",
+      to: "To",
+      saved: "Saved",
+      noteCount: "notes"
+    };
+  }
+
+  return {
+    menu: "메모 메뉴",
+    currentPageNote: "현재 페이지 메모",
+    newNote: "새 메모",
+    noteTitle: "메모 제목",
+    titlePlaceholder: "제목",
+    pageRange: "페이지 범위",
+    from: "시작",
+    to: "끝",
+    saved: "저장됨",
+    noteCount: "개"
+  };
+}
+
+export function NotesDrawer({ open, language, documentHash, documentTitle, currentPage = 1, totalPages = 1, onClose }: NotesDrawerProps) {
   const text = getCopy(language);
+  const noteText = getNoteCopy(language);
   const [scope, setScope] = useState<NoteScope>("global");
   const [notes, setNotes] = useState<StickyNoteRecord[]>([]);
+  const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
   const documentTabDisabled = !documentHash;
   const storageHash = scope === "document" ? documentHash : undefined;
   const subtitle = scope === "document" && documentTitle ? documentTitle : text.noteSavedLocally;
@@ -65,8 +99,11 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, onClo
     saveStickyNotes(scope, next, storageHash);
   };
 
-  const addNote = () => {
-    persist([createStickyNote(), ...notes]);
+  const clampPage = (page: number) => Math.min(Math.max(Math.round(page), 1), Math.max(totalPages, 1));
+
+  const addNote = (fromCurrentPage = false) => {
+    const page = scope === "document" && fromCurrentPage ? clampPage(currentPage) : undefined;
+    persist([createStickyNote("", { startPage: page, endPage: page }), ...notes]);
   };
 
   const updateNote = (id: string, updates: Partial<StickyNoteRecord>) => {
@@ -87,6 +124,14 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, onClo
     persist(notes.filter((note) => note.id !== id));
   };
 
+  const saveNote = (id: string) => {
+    updateNote(id, {});
+    setSavedNoteId(id);
+    window.setTimeout(() => {
+      setSavedNoteId((current) => (current === id ? null : current));
+    }, 1200);
+  };
+
   if (!open) {
     return null;
   }
@@ -99,7 +144,7 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, onClo
           <span>{subtitle}</span>
         </div>
         <HeaderActions>
-          <button type="button" onClick={addNote} aria-label={text.addNote}>
+          <button type="button" onClick={() => addNote(false)} aria-label={text.addNote}>
             <Plus size={17} />
           </button>
           <button type="button" onClick={onClose} aria-label={text.closeNotes}>
@@ -122,12 +167,23 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, onClo
         </button>
       </Tabs>
 
+      <NoteMenu>
+        <span>
+          {noteText.menu} · {sortedNotes.length}
+          {language === "ko" ? noteText.noteCount : ` ${noteText.noteCount}`}
+        </span>
+        <button type="button" onClick={() => addNote(scope === "document")} disabled={scope === "document" && documentTabDisabled}>
+          <Plus size={15} />
+          <span>{scope === "document" ? noteText.currentPageNote : noteText.newNote}</span>
+        </button>
+      </NoteMenu>
+
       {scope === "document" && documentTabDisabled ? (
         <EmptyNote>{text.noDocumentNote}</EmptyNote>
       ) : sortedNotes.length === 0 ? (
         <EmptyNote>
           <span>{text.noNotes}</span>
-          <button type="button" onClick={addNote}>
+          <button type="button" onClick={() => addNote(scope === "document")}>
             {text.addNote}
           </button>
         </EmptyNote>
@@ -163,11 +219,61 @@ export function NotesDrawer({ open, language, documentHash, documentTitle, onClo
                   <Trash2 size={15} />
                 </IconButton>
               </NoteToolbar>
+              <NoteTitleInput
+                value={note.title}
+                aria-label={noteText.noteTitle}
+                placeholder={noteText.titlePlaceholder}
+                onChange={(event) => updateNote(note.id, { title: event.target.value })}
+              />
+              {scope === "document" ? (
+                <PageRange>
+                  <span>{noteText.pageRange}</span>
+                  <label>
+                    <span>{noteText.from}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.max(totalPages, 1)}
+                      value={note.startPage ?? currentPage}
+                      onChange={(event) => {
+                        const startPage = clampPage(Number(event.target.value));
+                        updateNote(note.id, {
+                          startPage,
+                          endPage: Math.max(startPage, note.endPage ?? startPage)
+                        });
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>{noteText.to}</span>
+                    <input
+                      type="number"
+                      min={note.startPage ?? 1}
+                      max={Math.max(totalPages, 1)}
+                      value={note.endPage ?? note.startPage ?? currentPage}
+                      onChange={(event) => {
+                        const startPage = note.startPage ?? currentPage;
+                        updateNote(note.id, {
+                          startPage,
+                          endPage: Math.max(startPage, clampPage(Number(event.target.value)))
+                        });
+                      }}
+                    />
+                  </label>
+                </PageRange>
+              ) : null}
               <textarea
                 value={note.text}
                 placeholder={text.notePlaceholder}
                 onChange={(event) => updateNote(note.id, { text: event.target.value })}
               />
+              <NoteFooter>
+                <span>{savedNoteId === note.id ? noteText.saved : text.noteSavedLocally}</span>
+                <button type="button" onClick={() => saveNote(note.id)}>
+                  <Save size={14} />
+                  <span>{text.save}</span>
+                </button>
+              </NoteFooter>
             </StickyNote>
           ))}
         </NoteGrid>
@@ -182,7 +288,7 @@ const StickyBoard = styled.aside`
   top: calc(var(--reader-topbar-height, 64px) + 0.75rem);
   right: 0.85rem;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   width: min(390px, calc(100vw - 1.5rem));
   max-height: min(72vh, 680px);
   border: 1px solid var(--line);
@@ -206,11 +312,20 @@ const BoardHeader = styled.div`
     display: block;
   }
 
+  > div {
+    min-width: 0;
+  }
+
+  strong {
+    overflow-wrap: anywhere;
+  }
+
   span {
     margin-top: 0.2rem;
     color: var(--muted);
     font-size: 0.8rem;
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 `;
 
@@ -265,6 +380,46 @@ const Tabs = styled.div`
   }
 `;
 
+const NoteMenu = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-width: 0;
+  margin-bottom: 0.65rem;
+
+  > span {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-weight: 800;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  button {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--accent);
+    color: white;
+    padding: 0 0.65rem;
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 800;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+`;
+
 const NoteGrid = styled.div`
   display: grid;
   min-height: 0;
@@ -275,7 +430,7 @@ const NoteGrid = styled.div`
 
 const StickyNote = styled.article`
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   min-height: 154px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   border-radius: 8px;
@@ -299,6 +454,89 @@ const StickyNote = styled.article`
     padding: 0.75rem;
     line-height: 1.52;
     outline: none;
+  }
+`;
+
+const NoteTitleInput = styled.input`
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  background: transparent;
+  color: var(--text);
+  padding: 0.58rem 0.75rem 0.5rem;
+  outline: none;
+  font-weight: 800;
+
+  &::placeholder {
+    color: color-mix(in srgb, var(--muted) 76%, transparent);
+  }
+`;
+
+const PageRange = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.4rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  padding: 0.45rem 0.6rem;
+  color: var(--muted);
+  font-size: 0.74rem;
+
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  input {
+    width: 54px;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--panel) 78%, transparent);
+    color: var(--text);
+    padding: 0.18rem 0.3rem;
+  }
+`;
+
+const NoteFooter = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  padding: 0.42rem 0.5rem 0.48rem 0.75rem;
+
+  > span {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 0.73rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 28px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--panel) 76%, transparent);
+    color: var(--text);
+    padding: 0 0.55rem;
+    cursor: pointer;
+    font-size: 0.75rem;
+    font-weight: 800;
   }
 `;
 

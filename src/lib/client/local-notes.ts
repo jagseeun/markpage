@@ -9,11 +9,20 @@ export type StickyNoteSize = "small" | "medium" | "large";
 
 export type StickyNoteRecord = {
   id: string;
+  title: string;
   text: string;
   size: StickyNoteSize;
   opacity: number;
+  startPage?: number;
+  endPage?: number;
   createdAt: string;
   updatedAt: string;
+};
+
+type CreateStickyNoteOptions = {
+  title?: string;
+  startPage?: number;
+  endPage?: number;
 };
 
 export function loadGlobalNote() {
@@ -65,13 +74,18 @@ export function saveStickyNotes(scope: NoteScope, notes: StickyNoteRecord[], has
   window.localStorage.setItem(key, JSON.stringify(notes.map(normalizeStickyNote)));
 }
 
-export function createStickyNote(text = ""): StickyNoteRecord {
+export function createStickyNote(text = "", options: CreateStickyNoteOptions = {}): StickyNoteRecord {
   const now = new Date().toISOString();
+  const startPage = normalizePage(options.startPage);
+  const endPage = normalizePage(options.endPage) ?? startPage;
   return {
     id: crypto.randomUUID(),
+    title: options.title ?? "",
     text,
     size: "medium",
     opacity: 0.92,
+    startPage,
+    endPage,
     createdAt: now,
     updatedAt: now
   };
@@ -87,12 +101,26 @@ function stickyKey(scope: NoteScope, hash?: string) {
 
 function normalizeStickyNote(note: StickyNoteRecord): StickyNoteRecord {
   const opacity = Number.isFinite(note.opacity) ? note.opacity : 0.92;
+  const startPage = normalizePage(note.startPage);
+  const endPage = normalizePage(note.endPage) ?? startPage;
   return {
     id: note.id || crypto.randomUUID(),
+    title: note.title ?? "",
     text: note.text ?? "",
     size: note.size === "small" || note.size === "large" ? note.size : "medium",
     opacity: Math.min(Math.max(opacity, 0.45), 1),
+    startPage,
+    endPage: startPage && endPage ? Math.max(startPage, endPage) : endPage,
     createdAt: note.createdAt || new Date().toISOString(),
     updatedAt: note.updatedAt || new Date().toISOString()
   };
+}
+
+function normalizePage(page: unknown) {
+  const next = Number(page);
+  if (!Number.isFinite(next) || next < 1) {
+    return undefined;
+  }
+
+  return Math.round(next);
 }

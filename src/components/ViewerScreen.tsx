@@ -303,7 +303,7 @@ export function ViewerScreen({
         <PagedViewport
           onClick={(event) => {
             const target = event.target as HTMLElement;
-            if (target.closest("a, button, input, textarea, select, mark")) {
+            if (isReaderInteractiveTarget(target)) {
               return;
             }
 
@@ -320,9 +320,19 @@ export function ViewerScreen({
             }
           }}
           onPointerDown={(event) => {
+            if (isReaderInteractiveTarget(event.target)) {
+              touchStart.current = null;
+              return;
+            }
+
             touchStart.current = { x: event.clientX, y: event.clientY };
           }}
           onPointerUp={(event) => {
+            if (isReaderInteractiveTarget(event.target)) {
+              touchStart.current = null;
+              return;
+            }
+
             const start = touchStart.current;
             touchStart.current = null;
             if (!start) {
@@ -442,6 +452,29 @@ function isTypingTarget(target: EventTarget | null) {
   }
 
   return Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
+}
+
+function isReaderInteractiveTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  return Boolean(
+    target.closest(
+      [
+        "a",
+        "button",
+        "input",
+        "textarea",
+        "select",
+        "mark",
+        "[data-reader-interactive='true']",
+        ".code-block-shell",
+        ".code-block-scroll",
+        ".table-scroll"
+      ].join(", ")
+    )
+  );
 }
 
 

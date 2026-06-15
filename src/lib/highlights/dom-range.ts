@@ -9,6 +9,7 @@ const colorMap: Record<HighlightColor, string> = {
 const colors: HighlightColor[] = ["yellow", "green", "blue", "red"];
 const scopeByContainer = new WeakMap<HTMLElement, string>();
 const rangesByScope = new Map<string, Record<HighlightColor, Range[]>>();
+const HIT_SLOP_PX = 6;
 let nextScopeId = 1;
 
 export function selectionToPageRange(container: HTMLElement, page: number): HighlightRange | null {
@@ -180,7 +181,11 @@ function getHighlightConstructor(): HighlightConstructor | null {
 
 function rangeContainsPoint(range: Range, x: number, y: number) {
   return Array.from(range.getClientRects()).some(
-    (rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+    (rect) =>
+      x >= rect.left - HIT_SLOP_PX &&
+      x <= rect.right + HIT_SLOP_PX &&
+      y >= rect.top - HIT_SLOP_PX &&
+      y <= rect.bottom + HIT_SLOP_PX
   );
 }
 
