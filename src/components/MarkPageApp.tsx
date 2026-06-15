@@ -28,8 +28,7 @@ import {
   clearLocalHighlights,
   loadLocalHighlights,
   removeLocalHighlight,
-  saveLocalHighlights,
-  upsertLocalHighlight
+  saveLocalHighlights
 } from "@/lib/client/local-highlights";
 import { clearDocumentNotes } from "@/lib/client/local-notes";
 import { loadSettings, saveSettings, type ReaderSettings, defaultSettings } from "@/lib/client/settings";
@@ -464,6 +463,30 @@ export function MarkPageApp() {
 
   const handleCreateHighlight = useCallback(
     async (page: number, range: HighlightRange, color: HighlightColor) => {
+      const overlappingHighlights = highlights.filter((highlight) => highlightOverlapsRange(highlight, page, range));
+      const deleteOverlappingServerHighlights = () => {
+        if (!activeDocument?.serverId || status !== "authenticated") {
+          return;
+        }
+        const serverId = activeDocument.serverId;
+
+        overlappingHighlights
+          .filter((highlight) => !highlight.id.startsWith("local-"))
+          .forEach((highlight) => {
+            fetch(`/api/highlights/${highlight.id}`, {
+              method: "DELETE"
+            }).catch(() =>
+              enqueueSyncEvent({
+                type: "highlight:delete",
+                payload: {
+                  id: highlight.id,
+                  docId: serverId
+                }
+              })
+            );
+          });
+      };
+
       if (!activeDocument?.serverId || status !== "authenticated") {
         const localHighlight: HighlightRecord = {
           id: `local-${crypto.randomUUID()}`,
@@ -476,12 +499,13 @@ export function MarkPageApp() {
         };
 
         setHighlights((current) => {
-          const next = [...current, localHighlight];
+          const next = current.filter((highlight) => !highlightOverlapsRange(highlight, page, range)).concat(localHighlight);
           if (activeDocument) {
             saveLocalHighlights(activeDocument.hash, next);
           }
           return next;
         });
+        deleteOverlappingServerHighlights();
         setNotice(text.localHighlightSaved);
         return;
       }
@@ -496,8 +520,12 @@ export function MarkPageApp() {
         createdAt: new Date().toISOString()
       };
 
-      setHighlights((current) => [...current, optimistic]);
-      upsertLocalHighlight(activeDocument.hash, optimistic);
+      setHighlights((current) => {
+        const next = current.filter((highlight) => !highlightOverlapsRange(highlight, page, range)).concat(optimistic);
+        saveLocalHighlights(activeDocument.hash, next);
+        return next;
+      });
+      deleteOverlappingServerHighlights();
 
       try {
         const response = await fetch("/api/highlights", {
@@ -530,11 +558,11 @@ export function MarkPageApp() {
           createdAt: data.highlight.createdAt
         };
 
-        setHighlights((current) => current.map((item) => (item.id === optimistic.id ? saved : item)));
-        saveLocalHighlights(
-          activeDocument.hash,
-          highlights.filter((item) => item.id !== optimistic.id).concat(saved)
-        );
+        setHighlights((current) => {
+          const next = current.map((item) => (item.id === optimistic.id ? saved : item));
+          saveLocalHighlights(activeDocument.hash, next);
+          return next;
+        });
       } catch {
         enqueueSyncEvent({
           type: "highlight:create",
@@ -817,6 +845,14 @@ export function MarkPageApp() {
 
 function normalizeHighlightColor(value: unknown): HighlightColor {
   return value === "green" || value === "blue" || value === "red" ? value : "yellow";
+}
+
+function highlightOverlapsRange(highlight: HighlightRecord, page: number, range: HighlightRange) {
+  return (
+    highlight.page === page &&
+    highlight.range.startOffset < range.endOffset &&
+    range.startOffset < highlight.range.endOffset
+  );
 }
 
 function wait(ms: number) {
