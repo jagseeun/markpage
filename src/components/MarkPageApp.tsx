@@ -4,6 +4,7 @@ import styled from "@emotion/styled";
 import { Loader2 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { getCopy } from "@/lib/client/i18n";
 import {
@@ -339,15 +340,14 @@ export function MarkPageApp() {
   }, []);
 
   const runWithLoading = useCallback(async (label: string, task: () => Promise<void>) => {
-    const startedAt = Date.now();
-    setLoadingLabel(label);
-    await wait(80);
+    flushSync(() => setLoadingLabel(label));
+    await waitForPaint();
+    await wait(220);
 
     try {
       await task();
     } finally {
-      const remaining = Math.max(0, 720 - (Date.now() - startedAt));
-      await wait(remaining);
+      await wait(1200);
       setLoadingLabel(undefined);
     }
   }, []);
@@ -818,14 +818,22 @@ function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+function waitForPaint() {
+  return new Promise<void>((resolve) => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => resolve());
+    });
+  });
+}
+
 const AppLoadingOverlay = styled.div`
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: 9999;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--app-bg) 68%, transparent);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--app-bg) 82%, transparent);
+  backdrop-filter: blur(10px);
   padding: 1rem;
 `;
 
