@@ -44,6 +44,12 @@ export function toggleBookmark(input: Omit<BookmarkRecord, "id" | "createdAt">) 
   return next.sort(sortBookmarks);
 }
 
+export function removeBookmarksForDocument(docHash: string) {
+  const next = listBookmarks().filter((bookmark) => bookmark.docHash !== docHash);
+  window.localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next));
+  return next.sort(sortBookmarks);
+}
+
 function normalizeBookmark(bookmark: BookmarkRecord): BookmarkRecord {
   return {
     id: bookmark.id || `${bookmark.docHash}-${bookmark.page}`,

@@ -32,6 +32,11 @@ export function saveDocumentNote(hash: string, note: string) {
   window.localStorage.setItem(`${DOC_NOTE_PREFIX}${hash}`, note);
 }
 
+export function clearDocumentNotes(hash: string) {
+  window.localStorage.removeItem(`${DOC_NOTE_PREFIX}${hash}`);
+  window.localStorage.removeItem(`${DOC_STICKY_NOTES_PREFIX}${hash}`);
+}
+
 export function loadStickyNotes(scope: NoteScope, hash?: string): StickyNoteRecord[] {
   const key = stickyKey(scope, hash);
   if (!key) {

@@ -26,3 +26,7 @@ export function removeLocalHighlight(docHash: string, highlightId: string) {
     loadLocalHighlights(docHash).filter((item) => item.id !== highlightId)
   );
 }
+
+export function clearLocalHighlights(docHash: string) {
+  window.localStorage.removeItem(keyForDoc(docHash));
+}

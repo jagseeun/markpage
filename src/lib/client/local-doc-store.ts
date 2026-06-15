@@ -28,6 +28,11 @@ export async function getLocalDocument(hash: string): Promise<LocalDocumentRecor
   return transaction<LocalDocumentRecord | null>(db, "readonly", (store) => store.get(hash));
 }
 
+export async function deleteLocalDocument(hash: string): Promise<void> {
+  const db = await openDatabase();
+  await transaction(db, "readwrite", (store) => store.delete(hash));
+}
+
 export async function updateLocalProgress(
   hash: string,
   lastPage: number,

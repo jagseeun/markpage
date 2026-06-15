@@ -40,3 +40,23 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 
   return Response.json({ document });
 }
+
+export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
+  const userId = await requireUserId();
+  if (userId instanceof Response) {
+    return userId;
+  }
+
+  const result = await prisma.document.deleteMany({
+    where: {
+      id: params.id,
+      userId
+    }
+  });
+
+  if (result.count === 0) {
+    return Response.json({ error: "Document not found" }, { status: 404 });
+  }
+
+  return Response.json({ ok: true });
+}

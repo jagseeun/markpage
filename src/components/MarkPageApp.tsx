@@ -1,5 +1,7 @@
 "use client";
 
+import styled from "@emotion/styled";
+import { Loader2 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -7,11 +9,13 @@ import { getCopy } from "@/lib/client/i18n";
 import {
   isBookmarked,
   listBookmarks,
+  removeBookmarksForDocument,
   toggleBookmark,
   type BookmarkRecord
 } from "@/lib/client/local-bookmarks";
 import { flushSyncQueue, enqueueSyncEvent } from "@/lib/client/sync-queue";
 import {
+  deleteLocalDocument,
   getLocalDocument,
   listLocalRecentDocuments,
   normalizeGroupName,
@@ -20,11 +24,13 @@ import {
   updateLocalProgress
 } from "@/lib/client/local-doc-store";
 import {
+  clearLocalHighlights,
   loadLocalHighlights,
   removeLocalHighlight,
   saveLocalHighlights,
   upsertLocalHighlight
 } from "@/lib/client/local-highlights";
+import { clearDocumentNotes } from "@/lib/client/local-notes";
 import { loadSettings, saveSettings, type ReaderSettings, defaultSettings } from "@/lib/client/settings";
 import { mergeRecentDocuments, type RecentDocumentCard } from "@/lib/client/recent";
 import { readMarkdownFile, validateMarkdownFile } from "@/lib/client/file-validation";
@@ -86,6 +92,7 @@ export function MarkPageApp() {
   const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
   const [recentDocuments, setRecentDocuments] = useState<RecentDocumentCard[]>([]);
   const [notice, setNotice] = useState<string>();
+  const [loadingLabel, setLoadingLabel] = useState<string>();
   const progressSyncTimerRef = useRef<number | null>(null);
   const scrollRatioRef = useRef(0);
 
@@ -331,6 +338,20 @@ export function MarkPageApp() {
     }));
   }, []);
 
+  const runWithLoading = useCallback(async (label: string, task: () => Promise<void>) => {
+    const startedAt = Date.now();
+    setLoadingLabel(label);
+    await wait(80);
+
+    try {
+      await task();
+    } finally {
+      const remaining = Math.max(0, 720 - (Date.now() - startedAt));
+      await wait(remaining);
+      setLoadingLabel(undefined);
+    }
+  }, []);
+
   const openMarkdown = useCallback(
     async (input: {
       hash: string;
@@ -405,36 +426,40 @@ export function MarkPageApp() {
         return;
       }
 
-      try {
-        const [markdown, hash] = await Promise.all([readMarkdownFile(file), sha256File(file)]);
-        const title = file.name.replace(/\.(md|markdown)$/i, "");
-        await openMarkdown({ hash, title, markdown, lastPage: 1 });
-      } catch {
-        setNotice(text.utf8Only);
-      }
+      await runWithLoading(text.loadingDocument, async () => {
+        try {
+          const [markdown, hash] = await Promise.all([readMarkdownFile(file), sha256File(file)]);
+          const title = file.name.replace(/\.(md|markdown)$/i, "");
+          await openMarkdown({ hash, title, markdown, lastPage: 1 });
+        } catch {
+          setNotice(text.utf8Only);
+        }
+      });
     },
-    [openMarkdown, text.fileTooLarge, text.unsupportedFile, text.utf8Only]
+    [openMarkdown, runWithLoading, text.fileTooLarge, text.loadingDocument, text.unsupportedFile, text.utf8Only]
   );
 
   const handleOpenRecent = useCallback(
     async (document: RecentDocumentCard) => {
-      const local = await getLocalDocument(document.hash);
+      await runWithLoading(text.loadingDocument, async () => {
+        const local = await getLocalDocument(document.hash);
 
-      if (!local) {
-        setNotice(text.reuploadNeeded);
-        return;
-      }
+        if (!local) {
+          setNotice(text.reuploadNeeded);
+          return;
+        }
 
-      await openMarkdown({
-        hash: local.hash,
-        title: document.title || local.title,
-        markdown: local.markdown,
-        serverId: document.id,
-        lastPage: document.lastPage || local.lastPage,
-        lastScrollRatio: document.lastScrollRatio ?? local.lastScrollRatio ?? 0
+        await openMarkdown({
+          hash: local.hash,
+          title: document.title || local.title,
+          markdown: local.markdown,
+          serverId: document.id,
+          lastPage: document.lastPage || local.lastPage,
+          lastScrollRatio: document.lastScrollRatio ?? local.lastScrollRatio ?? 0
+        });
       });
     },
-    [openMarkdown, text.reuploadNeeded]
+    [openMarkdown, runWithLoading, text.loadingDocument, text.reuploadNeeded]
   );
 
   const handleCreateHighlight = useCallback(
@@ -596,20 +621,49 @@ export function MarkPageApp() {
   };
 
   const handleOpenBookmark = async (bookmark: BookmarkRecord) => {
-    const local = await getLocalDocument(bookmark.docHash);
-    if (!local) {
-      setNotice(text.reuploadNeeded);
+    await runWithLoading(text.loadingDocument, async () => {
+      const local = await getLocalDocument(bookmark.docHash);
+      if (!local) {
+        setNotice(text.reuploadNeeded);
+        return;
+      }
+
+      await openMarkdown({
+        hash: local.hash,
+        title: local.title,
+        markdown: local.markdown,
+        lastPage: bookmark.page,
+        lastScrollRatio: 0
+      });
+      setBookmarksOpen(false);
+    });
+  };
+
+  const handleDeleteDocument = async (document: RecentDocumentCard) => {
+    if (!window.confirm(text.deleteDocumentConfirm)) {
       return;
     }
 
-    await openMarkdown({
-      hash: local.hash,
-      title: local.title,
-      markdown: local.markdown,
-      lastPage: bookmark.page,
-      lastScrollRatio: 0
-    });
-    setBookmarksOpen(false);
+    await deleteLocalDocument(document.hash);
+    clearLocalHighlights(document.hash);
+    clearDocumentNotes(document.hash);
+    setBookmarks(removeBookmarksForDocument(document.hash));
+    setRecentDocuments((current) => current.filter((item) => item.hash !== document.hash));
+
+    if (activeDocument?.hash === document.hash) {
+      setActiveDocument(null);
+      setBlocks([]);
+      setBlockHeights({});
+      setHighlights([]);
+      setCurrentPage(1);
+    }
+
+    if (document.id && status === "authenticated") {
+      await fetch(`/api/documents/${document.id}`, { method: "DELETE" }).catch(() => undefined);
+    }
+
+    setNotice(text.documentDeleted);
+    await refreshRecentDocuments();
   };
 
   const handleBackHome = () => {
@@ -708,6 +762,7 @@ export function MarkPageApp() {
           onOpenBookmark={handleOpenBookmark}
           onOpenNotes={toggleNotes}
           onOpenSettings={() => setSettingsOpen(true)}
+          onDeleteDocument={handleDeleteDocument}
           onEditDocument={(document) =>
             setEditingDocument({
               hash: document.hash,
@@ -742,6 +797,15 @@ export function MarkPageApp() {
         onClose={() => setEditingDocument(null)}
         onSave={handleDocumentMetaSave}
       />
+      {loadingLabel ? (
+        <AppLoadingOverlay>
+          <AppLoadingPanel>
+            <Loader2 size={24} />
+            <strong>{loadingLabel}</strong>
+            <span>{text.loadingDocumentHint}</span>
+          </AppLoadingPanel>
+        </AppLoadingOverlay>
+      ) : null}
     </>
   );
 }
@@ -749,3 +813,48 @@ export function MarkPageApp() {
 function normalizeHighlightColor(value: unknown): HighlightColor {
   return value === "green" || value === "blue" || value === "red" ? value : "yellow";
 }
+
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+const AppLoadingOverlay = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--app-bg) 68%, transparent);
+  backdrop-filter: blur(8px);
+  padding: 1rem;
+`;
+
+const AppLoadingPanel = styled.div`
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  width: min(320px, 100%);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  color: var(--text);
+  padding: 1.1rem;
+  box-shadow: 0 22px 56px rgba(15, 23, 42, 0.18);
+
+  svg {
+    color: var(--accent);
+    animation: app-loading-spin 900ms linear infinite;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 0.86rem;
+    text-align: center;
+  }
+
+  @keyframes app-loading-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+`;

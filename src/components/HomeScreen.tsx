@@ -1,7 +1,20 @@
 "use client";
 
 import styled from "@emotion/styled";
-import { BookOpen, ChevronDown, ChevronRight, Edit3, HardDrive, LogIn, LogOut, Settings, StickyNote, Upload, X } from "lucide-react";
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  Edit3,
+  HardDrive,
+  LogIn,
+  LogOut,
+  Settings,
+  StickyNote,
+  Trash2,
+  Upload,
+  X
+} from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -22,6 +35,7 @@ type HomeScreenProps = {
   onOpenNotes: () => void;
   onOpenSettings: () => void;
   onEditDocument: (document: RecentDocumentCard) => void;
+  onDeleteDocument: (document: RecentDocumentCard) => void;
 };
 
 export function HomeScreen({
@@ -34,7 +48,8 @@ export function HomeScreen({
   onOpenBookmark,
   onOpenNotes,
   onOpenSettings,
-  onEditDocument
+  onEditDocument,
+  onDeleteDocument
 }: HomeScreenProps) {
   const text = getCopy(language);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -180,17 +195,31 @@ export function HomeScreen({
                               </span>
                               <small>{document.hasLocalSource ? text.readyOnDevice : text.needsReupload}</small>
                             </CardContent>
-                            <CardIconButton
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onEditDocument(document);
-                              }}
-                              aria-label={text.openDocumentEditor}
-                              title={text.edit}
-                            >
-                              <Edit3 size={16} />
-                            </CardIconButton>
+                            <CardActions>
+                              <CardIconButton
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onEditDocument(document);
+                                }}
+                                aria-label={text.openDocumentEditor}
+                                title={text.edit}
+                              >
+                                <Edit3 size={16} />
+                              </CardIconButton>
+                              <CardIconButton
+                                type="button"
+                                data-danger="true"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onDeleteDocument(document);
+                                }}
+                                aria-label={text.deleteDocument}
+                                title={text.deleteDocument}
+                              >
+                                <Trash2 size={16} />
+                              </CardIconButton>
+                            </CardActions>
                           </RecentCard>
                         ))}
                       </Cards>
@@ -272,6 +301,7 @@ export function HomeScreen({
           </LoginDialog>
         </DialogOverlay>
       ) : null}
+
     </Shell>
   );
 }
@@ -595,6 +625,11 @@ const CardContent = styled.div`
   gap: 0.35rem;
 `;
 
+const CardActions = styled.div`
+  display: grid;
+  gap: 0.35rem;
+`;
+
 const CardIconButton = styled.button`
   display: inline-grid;
   width: 32px;
@@ -608,6 +643,12 @@ const CardIconButton = styled.button`
 
   &:hover {
     color: var(--text);
+  }
+
+  &[data-danger="true"]:hover {
+    border-color: color-mix(in srgb, var(--danger) 34%, var(--line));
+    background: color-mix(in srgb, var(--danger) 10%, var(--app-bg));
+    color: var(--danger);
   }
 `;
 
