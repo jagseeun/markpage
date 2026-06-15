@@ -8,3 +8,4 @@ coverage
 *.tsbuildinfo
 prisma/dev.db
 dev-server*.log
+.tools
