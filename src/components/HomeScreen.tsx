@@ -30,6 +30,7 @@ type HomeScreenProps = {
   language: LanguageMode;
   notice?: string;
   onFile: (file: File) => void;
+  onPasteMarkdown: (markdown: string) => void;
   onOpenRecent: (document: RecentDocumentCard) => void;
   onOpenBookmark: (bookmark: BookmarkRecord) => void;
   onOpenNotes: () => void;
@@ -44,6 +45,7 @@ export function HomeScreen({
   language,
   notice,
   onFile,
+  onPasteMarkdown,
   onOpenRecent,
   onOpenBookmark,
   onOpenNotes,
@@ -60,7 +62,9 @@ export function HomeScreen({
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState<string>();
   const [localUser, setLocalUser] = useState<LocalUser | null>(null);
+  const [pastedMarkdown, setPastedMarkdown] = useState("");
   const { data: session, status } = useSession();
+  const pasteText = getPasteCopy(language);
 
   useEffect(() => {
     setLocalUser(getCurrentLocalUser());
@@ -231,38 +235,67 @@ export function HomeScreen({
           )}
         </RecentPanel>
 
-        <DropZone
-          isDragging={isDragging}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={handleDrop}
-        >
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".md,.markdown,text/markdown,text/plain"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) {
-                onFile(file);
-              }
-              event.currentTarget.value = "";
+        <InputColumn>
+          <DropZone
+            isDragging={isDragging}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
             }}
-          />
-          <UploadIcon>
-            <Upload size={28} strokeWidth={2.1} />
-          </UploadIcon>
-          <strong>{text.dropMarkdown}</strong>
-          <span>{text.fileRequirements}</span>
-          <PrimaryButton type="button" onClick={() => inputRef.current?.click()}>
-            {text.selectFile}
-          </PrimaryButton>
-          {notice ? <Notice>{notice}</Notice> : null}
-        </DropZone>
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".md,.markdown,text/markdown,text/plain"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) {
+                  onFile(file);
+                }
+                event.currentTarget.value = "";
+              }}
+            />
+            <UploadIcon>
+              <Upload size={28} strokeWidth={2.1} />
+            </UploadIcon>
+            <strong>{text.dropMarkdown}</strong>
+            <span>{text.fileRequirements}</span>
+            <PrimaryButton type="button" onClick={() => inputRef.current?.click()}>
+              {text.selectFile}
+            </PrimaryButton>
+            {notice ? <Notice>{notice}</Notice> : null}
+          </DropZone>
+
+          <PastePanel>
+            <PasteHeader>
+              <strong>{pasteText.title}</strong>
+              <span>{pasteText.hint}</span>
+            </PasteHeader>
+            <PasteTextarea
+              value={pastedMarkdown}
+              placeholder={pasteText.placeholder}
+              onChange={(event) => setPastedMarkdown(event.target.value)}
+            />
+            <PasteActions>
+              <button type="button" onClick={() => setPastedMarkdown("")} disabled={!pastedMarkdown.trim()}>
+                {text.cancel}
+              </button>
+              <PrimaryButton
+                type="button"
+                onClick={() => {
+                  onPasteMarkdown(pastedMarkdown);
+                  setPastedMarkdown("");
+                }}
+                disabled={!pastedMarkdown.trim()}
+              >
+                {pasteText.open}
+              </PrimaryButton>
+            </PasteActions>
+          </PastePanel>
+        </InputColumn>
       </MainGrid>
 
       <ModeHint>
@@ -338,6 +371,24 @@ function resolveLoginError(error: unknown, text: ReturnType<typeof getCopy>) {
   }
 
   return text.loginFailed;
+}
+
+function getPasteCopy(language: LanguageMode) {
+  if (language === "en") {
+    return {
+      title: "Paste Markdown",
+      hint: "Paste raw Markdown text and open it like a document.",
+      placeholder: "# Title\n\nPaste Markdown here...",
+      open: "Open pasted text"
+    };
+  }
+
+  return {
+    title: "\ub9c8\ud06c\ub2e4\uc6b4 \ubd99\uc5ec\ub123\uae30",
+    hint: "\ub9c8\ud06c\ub2e4\uc6b4 \uc6d0\ubb38\uc744 \ubd99\uc5ec\ub123\uc5b4 \ubb38\uc11c\ucc98\ub7fc \uc5f4 \uc218 \uc788\uc5b4\uc694.",
+    placeholder: "# \uc81c\ubaa9\n\n\uc5ec\uae30\uc5d0 \ub9c8\ud06c\ub2e4\uc6b4\uc744 \ubd99\uc5ec\ub123\uc73c\uc138\uc694...",
+    open: "\ubd99\uc5ec\ub123\uc740 \uae00 \uc5f4\uae30"
+  };
 }
 
 const Shell = styled.div`
@@ -490,6 +541,13 @@ const ModeHint = styled.div`
 `;
 
 const RecentPanel = styled.section`
+  min-width: 0;
+`;
+
+const InputColumn = styled.section`
+  display: grid;
+  align-content: start;
+  gap: 1rem;
   min-width: 0;
 `;
 
@@ -661,7 +719,7 @@ const EmptyState = styled.div`
 
 const DropZone = styled.section<{ isDragging: boolean }>`
   display: grid;
-  min-height: min(58vh, 560px);
+  min-height: min(42vh, 420px);
   align-content: center;
   justify-items: center;
   gap: 0.75rem;
@@ -680,6 +738,72 @@ const DropZone = styled.section<{ isDragging: boolean }>`
     min-height: 300px;
     gap: 0.6rem;
     padding: 1.25rem;
+  }
+`;
+
+const PastePanel = styled.section`
+  display: grid;
+  gap: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: clamp(1rem, 3vw, 1.35rem);
+  box-shadow: 0 14px 34px rgba(22, 33, 54, 0.06);
+`;
+
+const PasteHeader = styled.div`
+  display: grid;
+  gap: 0.28rem;
+
+  strong {
+    font-size: 0.98rem;
+  }
+
+  span {
+    color: var(--muted);
+    font-size: 0.84rem;
+    line-height: 1.42;
+  }
+`;
+
+const PasteTextarea = styled.textarea`
+  min-height: 180px;
+  max-height: 36vh;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--app-bg);
+  color: var(--text);
+  padding: 0.85rem;
+  line-height: 1.55;
+  outline: none;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.9rem;
+
+  &:focus {
+    border-color: color-mix(in srgb, var(--accent) 56%, var(--line));
+  }
+`;
+
+const PasteActions = styled.div`
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+
+  button:first-of-type {
+    min-height: 38px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--app-bg);
+    color: var(--muted);
+    padding: 0 0.8rem;
+    cursor: pointer;
+    font-weight: 800;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
   }
 `;
 

@@ -33,8 +33,8 @@ import {
 import { clearDocumentNotes } from "@/lib/client/local-notes";
 import { loadSettings, saveSettings, type ReaderSettings, defaultSettings } from "@/lib/client/settings";
 import { mergeRecentDocuments, type RecentDocumentCard } from "@/lib/client/recent";
-import { readMarkdownFile, validateMarkdownFile } from "@/lib/client/file-validation";
-import { sha256File } from "@/lib/client/hash";
+import { MAX_MARKDOWN_FILE_SIZE, readMarkdownFile, validateMarkdownFile } from "@/lib/client/file-validation";
+import { sha256File, sha256Text } from "@/lib/client/hash";
 import type { HighlightColor, HighlightRecord, HighlightRange } from "@/lib/highlights/types";
 import { paginateBlocks } from "@/lib/markdown/paginate";
 import { parseMarkdownBlocks } from "@/lib/markdown/parse";
@@ -438,6 +438,31 @@ export function MarkPageApp() {
     [openMarkdown, runWithLoading, text.fileTooLarge, text.loadingDocument, text.unsupportedFile, text.utf8Only]
   );
 
+  const handlePasteMarkdown = useCallback(
+    async (rawMarkdown: string) => {
+      const markdown = rawMarkdown.trim();
+      if (!markdown) {
+        return;
+      }
+
+      if (new TextEncoder().encode(markdown).byteLength > MAX_MARKDOWN_FILE_SIZE) {
+        setNotice(text.fileTooLarge);
+        return;
+      }
+
+      await runWithLoading(text.loadingDocument, async () => {
+        const hash = await sha256Text(markdown);
+        await openMarkdown({
+          hash,
+          title: titleFromMarkdown(markdown, text.untitled),
+          markdown,
+          lastPage: 1
+        });
+      });
+    },
+    [openMarkdown, runWithLoading, text.fileTooLarge, text.loadingDocument, text.untitled]
+  );
+
   const handleOpenRecent = useCallback(
     async (document: RecentDocumentCard) => {
       await runWithLoading(text.loadingDocument, async () => {
@@ -789,6 +814,7 @@ export function MarkPageApp() {
           language={settings.language}
           notice={notice}
           onFile={handleFile}
+          onPasteMarkdown={handlePasteMarkdown}
           onOpenRecent={handleOpenRecent}
           onOpenBookmark={handleOpenBookmark}
           onOpenNotes={toggleNotes}
@@ -853,6 +879,15 @@ function highlightOverlapsRange(highlight: HighlightRecord, page: number, range:
     highlight.range.startOffset < range.endOffset &&
     range.startOffset < highlight.range.endOffset
   );
+}
+
+function titleFromMarkdown(markdown: string, fallback: string) {
+  const heading = markdown
+    .split(/\r?\n/)
+    .map((line) => line.match(/^#{1,2}\s+(.+)$/)?.[1]?.trim())
+    .find(Boolean);
+
+  return heading || fallback || "Pasted Markdown";
 }
 
 function wait(ms: number) {
