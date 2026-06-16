@@ -3,8 +3,8 @@
 import styled from "@emotion/styled";
 import { X } from "lucide-react";
 
-import type { BookmarkRecord } from "@/lib/client/local-bookmarks";
 import { getCopy } from "@/lib/client/i18n";
+import type { BookmarkRecord } from "@/lib/client/local-bookmarks";
 import type { LanguageMode } from "@/lib/client/settings";
 
 type BookmarksPanelProps = {
@@ -17,6 +17,7 @@ type BookmarksPanelProps = {
 
 export function BookmarksPanel({ open, language, bookmarks, onOpen, onClose }: BookmarksPanelProps) {
   const text = getCopy(language);
+  const panelText = getBookmarksCopy(language);
 
   if (!open) {
     return null;
@@ -25,28 +26,53 @@ export function BookmarksPanel({ open, language, bookmarks, onOpen, onClose }: B
   return (
     <Panel>
       <Header>
-        <strong>{text.bookmarks}</strong>
+        <div>
+          <strong>{panelText.title}</strong>
+          <span>
+            {bookmarks.length}
+            {panelText.countSuffix}
+          </span>
+        </div>
         <button type="button" onClick={onClose} aria-label={text.closeBookmarks}>
           <X size={17} />
         </button>
       </Header>
 
       {bookmarks.length === 0 ? (
-        <Empty>{text.noBookmarks}</Empty>
+        <Empty>{panelText.empty}</Empty>
       ) : (
         <List className="scroll-surface">
           {bookmarks.map((bookmark) => (
             <BookmarkButton key={bookmark.id} type="button" onClick={() => onOpen(bookmark)}>
-              <strong>{bookmark.docTitle}</strong>
-              <span>
-                {text.page} {bookmark.page} · {bookmark.pageTitle}
-              </span>
+              <PageBadge>
+                {text.page} {bookmark.page}
+              </PageBadge>
+              <BookmarkText>
+                <strong>{bookmark.pageTitle}</strong>
+                <span>{bookmark.docTitle}</span>
+              </BookmarkText>
             </BookmarkButton>
           ))}
         </List>
       )}
     </Panel>
   );
+}
+
+function getBookmarksCopy(language: LanguageMode) {
+  if (language === "en") {
+    return {
+      title: "Bookmarked screens",
+      countSuffix: " saved",
+      empty: "No bookmarked screens yet."
+    };
+  }
+
+  return {
+    title: "\uc990\uaca8\ucc3e\uae30\ud55c \ud654\uba74",
+    countSuffix: "\uac1c \uc800\uc7a5\ub428",
+    empty: "\uc544\uc9c1 \uc990\uaca8\ucc3e\uae30\ud55c \ud654\uba74\uc774 \uc5c6\uc5b4\uc694."
+  };
 }
 
 const Panel = styled.aside`
@@ -56,7 +82,7 @@ const Panel = styled.aside`
   left: 0.85rem;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  width: min(340px, calc(100vw - 1.5rem));
+  width: min(360px, calc(100vw - 1.5rem));
   max-height: min(68vh, 620px);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -69,13 +95,31 @@ const Panel = styled.aside`
 
 const Header = styled.div`
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.75rem;
   margin-bottom: 0.65rem;
 
+  > div {
+    min-width: 0;
+  }
+
+  strong,
+  span {
+    display: block;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  span {
+    margin-top: 0.16rem;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
   button {
     display: inline-grid;
+    flex: 0 0 auto;
     width: 32px;
     height: 32px;
     place-items: center;
@@ -96,7 +140,9 @@ const List = styled.div`
 
 const BookmarkButton = styled.button`
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -105,6 +151,32 @@ const BookmarkButton = styled.button`
   padding: 0.7rem;
   text-align: left;
   cursor: pointer;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+    background: var(--accent-soft);
+  }
+`;
+
+const PageBadge = styled.span`
+  display: inline-grid;
+  min-width: 56px;
+  min-height: 28px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 0 0.45rem;
+  font-size: 0.74rem;
+  font-weight: 850;
+  white-space: nowrap;
+`;
+
+const BookmarkText = styled.div`
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
 
   strong,
   span {

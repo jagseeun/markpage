@@ -824,6 +824,7 @@ export function MarkPageApp() {
             highlights={highlights}
             initialScrollRatio={currentPage === activeDocument.restorePage ? activeDocument.lastScrollRatio ?? 0 : 0}
             bookmarked={isBookmarked(activeDocument.hash, currentPage)}
+            bookmarkCount={bookmarks.length}
             onPageChange={handlePageChange}
             onScrollRatioChange={(ratio) => {
               scrollRatioRef.current = ratio;

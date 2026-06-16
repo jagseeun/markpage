@@ -40,6 +40,7 @@ type ViewerScreenProps = {
   highlights: HighlightRecord[];
   initialScrollRatio: number;
   bookmarked: boolean;
+  bookmarkCount: number;
   onPageChange: (page: number) => void;
   onScrollRatioChange: (ratio: number) => void;
   onBackHome: () => void;
@@ -61,6 +62,7 @@ export function ViewerScreen({
   highlights,
   initialScrollRatio,
   bookmarked,
+  bookmarkCount,
   onPageChange,
   onScrollRatioChange,
   onBackHome,
@@ -300,10 +302,22 @@ export function ViewerScreen({
           </button>
           <TitleBlock>
             <strong>{title}</strong>
-            <span>{current?.title ?? text.untitled}</span>
+            <TitleMeta>
+              <span>{current?.title ?? text.untitled}</span>
+              {bookmarked ? <BookmarkStatus>{shortcutText.bookmarked}</BookmarkStatus> : null}
+            </TitleMeta>
           </TitleBlock>
           <TopActions>
             <ProgressText>{progressLabel}</ProgressText>
+            <BookmarkTopButton
+              type="button"
+              data-active={bookmarked}
+              onClick={onToggleBookmark}
+              aria-label={bookmarked ? shortcutText.removeBookmark : shortcutText.addBookmark}
+              title={bookmarked ? shortcutText.removeBookmark : shortcutText.addBookmark}
+            >
+              <Bookmark size={18} fill={bookmarked ? "currentColor" : "none"} />
+            </BookmarkTopButton>
             <button type="button" onClick={() => setHelpOpen(true)} aria-label={shortcutText.openHelp} title={shortcutText.help}>
               <HelpCircle size={18} />
             </button>
@@ -330,12 +344,14 @@ export function ViewerScreen({
                   </button>
                   <button type="button" onClick={() => runAction(onToggleBookmark)} data-active={bookmarked}>
                     <Bookmark size={16} fill={bookmarked ? "currentColor" : "none"} />
-                    <span>{text.bookmarks}</span>
+                    <span>{bookmarked ? shortcutText.removeBookmark : shortcutText.addBookmark}</span>
                     <kbd>B</kbd>
                   </button>
                   <button type="button" onClick={() => runAction(onOpenBookmarks)}>
                     <List size={16} />
-                    <span>{shortcutText.bookmarkList}</span>
+                    <span>
+                      {shortcutText.bookmarkedPages} ({bookmarkCount})
+                    </span>
                     <kbd>F</kbd>
                   </button>
                   <button type="button" onClick={() => runAction(onOpenDocumentEditor)}>
@@ -548,6 +564,10 @@ const koShortcutText = {
   closeHelp: "\uB3C4\uC6C0\uB9D0 \uB2EB\uAE30",
   moreActions: "\uB354\uBCF4\uAE30",
   readerTools: "\uBB38\uC11C \uB3C4\uAD6C",
+  bookmarked: "\uC990\uACA8\uCC3E\uAE30\uB428",
+  addBookmark: "\uD604\uC7AC \uD654\uBA74 \uC990\uACA8\uCC3E\uAE30",
+  removeBookmark: "\uD604\uC7AC \uD654\uBA74 \uC990\uACA8\uCC3E\uAE30 \uD574\uC81C",
+  bookmarkedPages: "\uC990\uACA8\uCC3E\uAE30\uD55C \uD654\uBA74 \uBCF4\uAE30",
   bookmarkList: "\uC990\uACA8\uCC3E\uAE30 \uBAA9\uB85D",
   title: "\uB2E8\uCD95\uD0A4",
   hint: "\uC785\uB825\uCC3D\uC5D0 \uCEE4\uC11C\uAC00 \uC788\uC744 \uB54C\uB294 \uB2E8\uCD95\uD0A4\uAC00 \uAEBC\uC9D1\uB2C8\uB2E4.",
@@ -560,8 +580,8 @@ const koShortcutText = {
     ["N", "\uBA54\uBAA8 \uC5F4\uAE30/\uB2EB\uAE30"],
     ["H", "\uC120\uD0DD\uD55C \uD14D\uC2A4\uD2B8\uC758 \uD558\uC774\uB77C\uC774\uD2B8 \uBA54\uB274"],
     ["1 / 2 / 3 / 4", "\uB178\uB791/\uCD08\uB85D/\uD30C\uB791/\uBE68\uAC15 \uD558\uC774\uB77C\uC774\uD2B8"],
-    ["B", "\uD604\uC7AC \uD398\uC774\uC9C0 \uC990\uACA8\uCC3E\uAE30"],
-    ["F", "\uC990\uACA8\uCC3E\uAE30 \uBAA9\uB85D"],
+    ["B", "\uD604\uC7AC \uD654\uBA74 \uC990\uACA8\uCC3E\uAE30/\uD574\uC81C"],
+    ["F", "\uC990\uACA8\uCC3E\uAE30\uD55C \uD654\uBA74 \uBCF4\uAE30"],
     ["S", "\uC124\uC815 \uC5F4\uAE30"],
     ["? or /", "\uB3C4\uC6C0\uB9D0 \uC5F4\uAE30"],
     ["Esc", "\uBA54\uB274 \uB2EB\uAE30 \uB610\uB294 \uC120\uD0DD \uD574\uC81C"]
@@ -574,6 +594,10 @@ const enShortcutText = {
   closeHelp: "Close help",
   moreActions: "More actions",
   readerTools: "Document tools",
+  bookmarked: "Bookmarked",
+  addBookmark: "Bookmark this screen",
+  removeBookmark: "Remove bookmark",
+  bookmarkedPages: "Bookmarked screens",
   bookmarkList: "Bookmark list",
   title: "Shortcuts",
   hint: "Shortcuts are disabled while typing in an input.",
@@ -586,8 +610,8 @@ const enShortcutText = {
     ["N", "Open/close notes"],
     ["H", "Open highlight menu for selected text"],
     ["1 / 2 / 3 / 4", "Yellow/green/blue/red highlight"],
-    ["B", "Bookmark current page"],
-    ["F", "Bookmark list"],
+    ["B", "Bookmark/remove current screen"],
+    ["F", "Bookmarked screens"],
     ["S", "Open settings"],
     ["? or /", "Open help"],
     ["Esc", "Close menus or clear selection"]
@@ -699,6 +723,34 @@ const TitleBlock = styled.div`
   }
 `;
 
+const TitleMeta = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+
+  > span {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+`;
+
+const BookmarkStatus = styled.div`
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  padding: 0.08rem 0.42rem;
+  font-size: 0.68rem;
+  font-weight: 850;
+  line-height: 1.35;
+
+  @media (max-width: 760px) {
+    display: none;
+  }
+`;
+
 const TopActions = styled.div`
   display: flex;
   align-items: center;
@@ -707,6 +759,26 @@ const TopActions = styled.div`
 
   @media (max-width: 760px) {
     gap: 0.35rem;
+  }
+`;
+
+const BookmarkTopButton = styled.button`
+  position: relative;
+
+  &[data-active="true"] {
+    background: var(--accent-soft);
+  }
+
+  &[data-active="true"]::after {
+    content: "";
+    position: absolute;
+    right: 7px;
+    top: 7px;
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--panel);
+    border-radius: 999px;
+    background: var(--accent);
   }
 `;
 
