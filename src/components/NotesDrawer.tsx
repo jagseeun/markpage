@@ -22,6 +22,8 @@ type NotesDrawerProps = {
   documentTitle?: string;
   currentPage?: number;
   totalPages?: number;
+  focusNoteId?: string;
+  focusNoteTick?: number;
   onClose: () => void;
 };
 
@@ -106,6 +108,8 @@ export function NotesDrawer({
   documentTitle,
   currentPage = 1,
   totalPages = 1,
+  focusNoteId,
+  focusNoteTick,
   onClose
 }: NotesDrawerProps) {
   const text = getCopy(language);
@@ -140,6 +144,14 @@ export function NotesDrawer({
     setNotes(loaded);
     setOpenNoteIds((current) => current.filter((id) => loaded.some((note) => note.id === id)));
   }, [open, scope, storageHash]);
+
+  useEffect(() => {
+    if (!open || !focusNoteId) {
+      return;
+    }
+
+    setOpenNoteIds((current) => [focusNoteId, ...current.filter((id) => id !== focusNoteId)]);
+  }, [focusNoteId, focusNoteTick, open]);
 
   useEffect(() => {
     if (!open) {

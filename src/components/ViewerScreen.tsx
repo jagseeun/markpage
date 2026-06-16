@@ -12,6 +12,7 @@ import {
   Home,
   List,
   MoreHorizontal,
+  PanelRightOpen,
   Settings,
   StickyNote,
   X
@@ -24,6 +25,7 @@ import type { HighlightColor, HighlightRecord, HighlightRange } from "@/lib/high
 import type { MarkdownPage } from "@/lib/markdown/types";
 
 import { MarkdownPageView } from "./MarkdownPageView";
+import type { ReaderToolsTab } from "./ReaderToolsDrawer";
 
 const EMPTY_HIGHLIGHTS: HighlightRecord[] = [];
 const EDGE_PAGE_CLICK_RATIO = 0.12;
@@ -43,6 +45,7 @@ type ViewerScreenProps = {
   onBackHome: () => void;
   onOpenNotes: () => void;
   onOpenBookmarks: () => void;
+  onOpenReaderTools: (tab?: ReaderToolsTab) => void;
   onToggleBookmark: () => void;
   onOpenDocumentEditor: () => void;
   onOpenSettings: () => void;
@@ -63,6 +66,7 @@ export function ViewerScreen({
   onBackHome,
   onOpenNotes,
   onOpenBookmarks,
+  onOpenReaderTools,
   onToggleBookmark,
   onOpenDocumentEditor,
   onOpenSettings,
@@ -115,6 +119,27 @@ export function ViewerScreen({
       if (event.key === "?" || event.key === "/") {
         event.preventDefault();
         setHelpOpen(true);
+        return;
+      }
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setActionsOpen(false);
+        onOpenReaderTools("search");
+        return;
+      }
+
+      if (event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        setActionsOpen(false);
+        onOpenReaderTools("outline");
+        return;
+      }
+
+      if (event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        setActionsOpen(false);
+        onOpenReaderTools("annotations");
         return;
       }
 
@@ -192,6 +217,7 @@ export function ViewerScreen({
     go,
     onOpenBookmarks,
     onOpenNotes,
+    onOpenReaderTools,
     onOpenSettings,
     onToggleBookmark,
     pages.length,
@@ -292,6 +318,11 @@ export function ViewerScreen({
               </button>
               {actionsOpen ? (
                 <ActionMenu>
+                  <button type="button" onClick={() => runAction(() => onOpenReaderTools("outline"))}>
+                    <PanelRightOpen size={16} />
+                    <span>{shortcutText.readerTools}</span>
+                    <kbd>T</kbd>
+                  </button>
                   <button type="button" onClick={() => runAction(onOpenNotes)}>
                     <StickyNote size={16} />
                     <span>{text.notes}</span>
@@ -516,12 +547,16 @@ const koShortcutText = {
   openHelp: "\uB3C4\uC6C0\uB9D0 \uC5F4\uAE30",
   closeHelp: "\uB3C4\uC6C0\uB9D0 \uB2EB\uAE30",
   moreActions: "\uB354\uBCF4\uAE30",
+  readerTools: "\uBB38\uC11C \uB3C4\uAD6C",
   bookmarkList: "\uC990\uACA8\uCC3E\uAE30 \uBAA9\uB85D",
   title: "\uB2E8\uCD95\uD0A4",
   hint: "\uC785\uB825\uCC3D\uC5D0 \uCEE4\uC11C\uAC00 \uC788\uC744 \uB54C\uB294 \uB2E8\uCD95\uD0A4\uAC00 \uAEBC\uC9D1\uB2C8\uB2E4.",
   rows: [
     ["Left / Right", "\uC774\uC804/\uB2E4\uC74C \uD398\uC774\uC9C0"],
     ["PageUp / PageDown", "\uC2A4\uD06C\uB864 \uBAA8\uB4DC\uC5D0\uC11C \uD398\uC774\uC9C0 \uC774\uB3D9"],
+    ["T", "\uBAA9\uCC28 \uC5F4\uAE30"],
+    ["Ctrl/\u2318 + K", "\uBB38\uC11C \uAC80\uC0C9"],
+    ["A", "\uD558\uC774\uB77C\uC774\uD2B8/\uBA54\uBAA8 \uBAA8\uC544\uBCF4\uAE30"],
     ["N", "\uBA54\uBAA8 \uC5F4\uAE30/\uB2EB\uAE30"],
     ["H", "\uC120\uD0DD\uD55C \uD14D\uC2A4\uD2B8\uC758 \uD558\uC774\uB77C\uC774\uD2B8 \uBA54\uB274"],
     ["1 / 2 / 3 / 4", "\uB178\uB791/\uCD08\uB85D/\uD30C\uB791/\uBE68\uAC15 \uD558\uC774\uB77C\uC774\uD2B8"],
@@ -538,12 +573,16 @@ const enShortcutText = {
   openHelp: "Open help",
   closeHelp: "Close help",
   moreActions: "More actions",
+  readerTools: "Document tools",
   bookmarkList: "Bookmark list",
   title: "Shortcuts",
   hint: "Shortcuts are disabled while typing in an input.",
   rows: [
     ["Left / Right", "Previous/next page"],
     ["PageUp / PageDown", "Move pages in scroll mode"],
+    ["T", "Open outline"],
+    ["Ctrl/\u2318 + K", "Search document"],
+    ["A", "Highlights and notes"],
     ["N", "Open/close notes"],
     ["H", "Open highlight menu for selected text"],
     ["1 / 2 / 3 / 4", "Yellow/green/blue/red highlight"],

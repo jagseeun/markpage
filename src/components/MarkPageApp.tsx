@@ -45,6 +45,7 @@ import { BookmarksPanel } from "./BookmarksPanel";
 import { DocumentMetaDialog } from "./DocumentMetaDialog";
 import { HomeScreen } from "./HomeScreen";
 import { NotesDrawer } from "./NotesDrawer";
+import { ReaderToolsDrawer, type ReaderToolsTab } from "./ReaderToolsDrawer";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { ViewerScreen } from "./ViewerScreen";
 
@@ -77,6 +78,9 @@ export function MarkPageApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [readerToolsOpen, setReaderToolsOpen] = useState(false);
+  const [readerToolsTab, setReaderToolsTab] = useState<ReaderToolsTab>("outline");
+  const [noteFocusRequest, setNoteFocusRequest] = useState<{ id: string; tick: number } | null>(null);
   const [editingDocument, setEditingDocument] = useState<{
     hash: string;
     title: string;
@@ -139,6 +143,7 @@ export function MarkPageApp() {
       setNotesOpen(false);
       setSettingsOpen(false);
       setBookmarksOpen(false);
+      setReaderToolsOpen(false);
       setEditingDocument(null);
       window.getSelection()?.removeAllRanges();
     };
@@ -392,6 +397,8 @@ export function MarkPageApp() {
       scrollRatioRef.current = lastScrollRatio;
       setBlocks(parsedBlocks);
       setBlockHeights({});
+      setReaderToolsOpen(false);
+      setNoteFocusRequest(null);
       setActiveDocument({
         hash: input.hash,
         title: input.title,
@@ -658,7 +665,35 @@ export function MarkPageApp() {
   };
 
   const toggleNotes = () => {
+    setReaderToolsOpen(false);
+    setBookmarksOpen(false);
+    setSettingsOpen(false);
     setNotesOpen((open) => !open);
+  };
+
+  const openReaderTools = (tab: ReaderToolsTab = "outline") => {
+    setReaderToolsTab(tab);
+    setReaderToolsOpen(true);
+    setNotesOpen(false);
+    setSettingsOpen(false);
+    setBookmarksOpen(false);
+  };
+
+  const handleReaderToolsPageSelect = (page: number) => {
+    handlePageChange(page);
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(`[data-page-index="${page}"]`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "start"
+      });
+    });
+  };
+
+  const handleOpenNoteFromReaderTools = (noteId: string, page: number) => {
+    handleReaderToolsPageSelect(page);
+    setNotesOpen(true);
+    setReaderToolsOpen(false);
+    setNoteFocusRequest({ id: noteId, tick: Date.now() });
   };
 
   const handleToggleBookmark = () => {
@@ -712,6 +747,8 @@ export function MarkPageApp() {
       setBlockHeights({});
       setHighlights([]);
       setCurrentPage(1);
+      setReaderToolsOpen(false);
+      setNoteFocusRequest(null);
     }
 
     if (document.id && status === "authenticated") {
@@ -728,6 +765,8 @@ export function MarkPageApp() {
     }
 
     setActiveDocument(null);
+    setReaderToolsOpen(false);
+    setNoteFocusRequest(null);
     refreshRecentDocuments();
   };
 
@@ -792,6 +831,7 @@ export function MarkPageApp() {
             onBackHome={handleBackHome}
             onOpenNotes={toggleNotes}
             onOpenBookmarks={() => setBookmarksOpen((open) => !open)}
+            onOpenReaderTools={openReaderTools}
             onToggleBookmark={handleToggleBookmark}
             onOpenDocumentEditor={() =>
               setEditingDocument({
@@ -804,6 +844,20 @@ export function MarkPageApp() {
             onOpenSettings={() => setSettingsOpen(true)}
             onCreateHighlight={handleCreateHighlight}
             onDeleteHighlight={handleDeleteHighlight}
+          />
+          <ReaderToolsDrawer
+            open={readerToolsOpen}
+            activeTab={readerToolsTab}
+            language={settings.language}
+            blocks={blocks}
+            pages={pages}
+            currentPage={currentPage}
+            highlights={highlights}
+            documentHash={activeDocument.hash}
+            onTabChange={setReaderToolsTab}
+            onPageSelect={handleReaderToolsPageSelect}
+            onOpenNote={handleOpenNoteFromReaderTools}
+            onClose={() => setReaderToolsOpen(false)}
           />
           {shouldMeasureBlocks ? <BlockMeasurer blocks={blocks} settings={settings} onMeasure={setBlockHeights} /> : null}
         </>
@@ -839,6 +893,8 @@ export function MarkPageApp() {
         documentTitle={activeDocumentTitle}
         currentPage={currentPage}
         totalPages={pages.length}
+        focusNoteId={noteFocusRequest?.id}
+        focusNoteTick={noteFocusRequest?.tick}
         onClose={() => setNotesOpen(false)}
       />
       <BookmarksPanel
