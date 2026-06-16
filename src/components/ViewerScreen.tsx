@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit3,
+  FileDown,
   HelpCircle,
   Home,
   List,
@@ -25,6 +26,7 @@ import type { HighlightColor, HighlightRecord, HighlightRange } from "@/lib/high
 import type { MarkdownPage } from "@/lib/markdown/types";
 
 import { MarkdownPageView } from "./MarkdownPageView";
+import { PrintExportDocument } from "./PrintExportDocument";
 import type { ReaderToolsTab } from "./ReaderToolsDrawer";
 
 const EMPTY_HIGHLIGHTS: HighlightRecord[] = [];
@@ -82,6 +84,7 @@ export function ViewerScreen({
   const [menuCollapsed, setMenuCollapsed] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [printRequestId, setPrintRequestId] = useState(0);
   const current = pages[Math.max(0, currentPage - 1)] ?? pages[0];
   const shortcutText = settings.language === "ko" ? koShortcutText : enShortcutText;
   const progress = pages.length > 0 ? Math.round((currentPage / pages.length) * 100) : 0;
@@ -288,6 +291,9 @@ export function ViewerScreen({
     action();
     setActionsOpen(false);
   };
+  const requestPdfExport = () => {
+    setPrintRequestId((currentId) => currentId + 1);
+  };
 
   return (
     <ViewerShell data-theme={settings.theme} data-menu-collapsed={menuCollapsed}>
@@ -353,6 +359,10 @@ export function ViewerScreen({
                       {shortcutText.bookmarkedPages} ({bookmarkCount})
                     </span>
                     <kbd>F</kbd>
+                  </button>
+                  <button type="button" onClick={() => runAction(requestPdfExport)}>
+                    <FileDown size={16} />
+                    <span>{shortcutText.exportPdf}</span>
                   </button>
                   <button type="button" onClick={() => runAction(onOpenDocumentEditor)}>
                     <Edit3 size={16} />
@@ -518,6 +528,15 @@ export function ViewerScreen({
         </ScrollViewport>
       )}
       {helpOpen ? <ShortcutHelp text={shortcutText} onClose={() => setHelpOpen(false)} /> : null}
+      {printRequestId > 0 ? (
+        <PrintExportDocument
+          title={title}
+          pages={pages}
+          highlights={highlights}
+          settings={settings}
+          printRequestId={printRequestId}
+        />
+      ) : null}
     </ViewerShell>
   );
 }
@@ -568,6 +587,7 @@ const koShortcutText = {
   addBookmark: "\uD604\uC7AC \uD654\uBA74 \uC990\uACA8\uCC3E\uAE30",
   removeBookmark: "\uD604\uC7AC \uD654\uBA74 \uC990\uACA8\uCC3E\uAE30 \uD574\uC81C",
   bookmarkedPages: "\uC990\uACA8\uCC3E\uAE30\uD55C \uD654\uBA74 \uBCF4\uAE30",
+  exportPdf: "PDF\uB85C \uC800\uC7A5",
   bookmarkList: "\uC990\uACA8\uCC3E\uAE30 \uBAA9\uB85D",
   title: "\uB2E8\uCD95\uD0A4",
   hint: "\uC785\uB825\uCC3D\uC5D0 \uCEE4\uC11C\uAC00 \uC788\uC744 \uB54C\uB294 \uB2E8\uCD95\uD0A4\uAC00 \uAEBC\uC9D1\uB2C8\uB2E4.",
@@ -598,6 +618,7 @@ const enShortcutText = {
   addBookmark: "Bookmark this screen",
   removeBookmark: "Remove bookmark",
   bookmarkedPages: "Bookmarked screens",
+  exportPdf: "Save as PDF",
   bookmarkList: "Bookmark list",
   title: "Shortcuts",
   hint: "Shortcuts are disabled while typing in an input.",
