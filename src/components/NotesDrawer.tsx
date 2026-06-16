@@ -47,7 +47,8 @@ function getNoteCopy(language: LanguageMode) {
       saved: "Saved",
       noteCount: "notes",
       open: "Open",
-      closeNote: "Close note window"
+      closeNote: "Close note window",
+      deleteConfirm: "Delete this note?"
     };
   }
 
@@ -63,7 +64,8 @@ function getNoteCopy(language: LanguageMode) {
     saved: "\uc800\uc7a5\ub428",
     noteCount: "\uac1c",
     open: "\uc5f4\uae30",
-    closeNote: "\uba54\ubaa8 \ucc3d \ub2eb\uae30"
+    closeNote: "\uba54\ubaa8 \ucc3d \ub2eb\uae30",
+    deleteConfirm: "\uc774 \uba54\ubaa8\ub97c \uc0ad\uc81c\ud560\uae4c\uc694?"
   };
 }
 
@@ -229,6 +231,10 @@ export function NotesDrawer({
   };
 
   const removeNote = (id: string) => {
+    if (!window.confirm(noteText.deleteConfirm)) {
+      return;
+    }
+
     const next = notes.filter((note) => note.id !== id);
     persist(next);
     setOpenNoteIds((current) => current.filter((noteId) => noteId !== id));

@@ -1,7 +1,16 @@
 "use client";
 
 import styled from "@emotion/styled";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent
+} from "react";
 
 import type { HighlightColor, HighlightRecord, HighlightRange } from "@/lib/highlights/types";
 import { applyDomHighlights, clearDomHighlights, highlightAtPoint, selectionToPageRange } from "@/lib/highlights/dom-range";
@@ -47,6 +56,15 @@ export const MarkdownPageView = memo(function MarkdownPageView({
   const [deleteMenu, setDeleteMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const deleteLabel = settings.language === "ko" ? "\uD558\uC774\uB77C\uC774\uD2B8 \uC0AD\uC81C" : "Delete highlight";
 
+  const clearHighlightUi = useCallback((clearSelection = false) => {
+    if (clearSelection) {
+      window.getSelection()?.removeAllRanges();
+    }
+    setPendingRange(null);
+    setMenuPosition(null);
+    setDeleteMenu(null);
+  }, []);
+
   useBrowserLayoutEffect(() => {
     const element = contentRef.current;
     if (!element) {
@@ -87,39 +105,69 @@ export const MarkdownPageView = memo(function MarkdownPageView({
     const selection = window.getSelection();
 
     if (!range || !selection || selection.rangeCount === 0) {
-      setMenuPosition(null);
-      setPendingRange(null);
+      clearHighlightUi();
       return;
     }
 
     const rect = selection.getRangeAt(0).getBoundingClientRect();
+    setDeleteMenu(null);
     setPendingRange(range);
     setMenuPosition({
       x: rect.left + rect.width / 2,
       y: Math.max(12, rect.top - 44)
     });
-  }, [page.index]);
+  }, [clearHighlightUi, page.index]);
 
   const handleContentClick = useCallback((event: MouseEvent<HTMLElement>) => {
     const container = contentRef.current;
     if (!container) {
-      setDeleteMenu(null);
+      clearHighlightUi();
+      return;
+    }
+
+    const selectedText = window.getSelection()?.toString().trim();
+    if (selectedText) {
       return;
     }
 
     const highlight = highlightAtPoint(container, highlights, event.clientX, event.clientY);
     if (!highlight) {
-      setDeleteMenu(null);
+      clearHighlightUi();
       return;
     }
 
     event.stopPropagation();
+    window.getSelection()?.removeAllRanges();
+    setPendingRange(null);
+    setMenuPosition(null);
     setDeleteMenu({
       id: highlight.id,
       x: event.clientX,
       y: Math.max(12, event.clientY - 42)
     });
-  }, [highlights]);
+  }, [clearHighlightUi, highlights]);
+
+  const handleContentPointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const container = contentRef.current;
+      if (!container) {
+        clearHighlightUi();
+        return;
+      }
+
+      if (window.getSelection()?.toString().trim()) {
+        window.setTimeout(captureSelection, 0);
+        return;
+      }
+
+      if (highlightAtPoint(container, highlights, event.clientX, event.clientY)) {
+        return;
+      }
+
+      window.setTimeout(captureSelection, 0);
+    },
+    [captureSelection, clearHighlightUi, highlights]
+  );
 
   const applyHighlight = useCallback((color: HighlightColor) => {
     if (pendingRange) {
@@ -133,6 +181,11 @@ export const MarkdownPageView = memo(function MarkdownPageView({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isTypingTarget(event.target)) {
+        return;
+      }
+
+      if (event.key === "Escape") {
+        clearHighlightUi(true);
         return;
       }
 
@@ -154,7 +207,7 @@ export const MarkdownPageView = memo(function MarkdownPageView({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [applyHighlight, captureSelection, pendingRange]);
+  }, [applyHighlight, captureSelection, clearHighlightUi, pendingRange]);
 
   return (
     <PageShell>
@@ -169,8 +222,7 @@ export const MarkdownPageView = memo(function MarkdownPageView({
           onScrollRatioChange?.(maxScroll > 0 ? element.scrollTop / maxScroll : 0);
         }}
         onClick={handleContentClick}
-        onMouseUp={captureSelection}
-        onTouchEnd={() => window.setTimeout(captureSelection, 120)}
+        onPointerUp={handleContentPointerUp}
       >
         <MarkdownContent markdown={page.markdown} theme={settings.theme} />
       </PageContent>
