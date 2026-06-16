@@ -1,7 +1,7 @@
 "use client";
 
 import styled from "@emotion/styled";
-import { Edit3, Plus, Save, Trash2, X } from "lucide-react";
+import { Edit3, GripHorizontal, Plus, Save, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { getCopy } from "@/lib/client/i18n";
@@ -350,7 +350,7 @@ export function NotesDrawer({
               zIndex: 70 + index
             }}
           >
-            <FloatingNoteHeader onPointerDown={(event) => startNoteDrag(event, note)}>
+            <FloatingNoteHeader>
               <input
                 value={note.title}
                 aria-label={noteText.noteTitle}
@@ -361,6 +361,9 @@ export function NotesDrawer({
                 <X size={15} />
               </button>
             </FloatingNoteHeader>
+            <NoteDragHandle onPointerDown={(event) => startNoteDrag(event, note)} aria-hidden="true">
+              <GripHorizontal size={17} />
+            </NoteDragHandle>
 
             <NoteToolbar>
               <SizePicker aria-label={text.noteSize}>
@@ -628,7 +631,7 @@ const NoteListItem = styled.button`
 const FloatingNote = styled.article`
   position: fixed;
   display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   width: 320px;
   min-height: 300px;
   max-height: min(72vh, 520px);
@@ -669,8 +672,6 @@ const FloatingNoteHeader = styled.header`
   gap: 0.4rem;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 68%, transparent);
   padding: 0.42rem;
-  cursor: grab;
-  user-select: none;
 
   input {
     min-width: 0;
@@ -695,6 +696,21 @@ const FloatingNoteHeader = styled.header`
     background: color-mix(in srgb, var(--panel) 64%, transparent);
     color: var(--muted);
     cursor: pointer;
+  }
+`;
+
+const NoteDragHandle = styled.div`
+  display: grid;
+  height: 20px;
+  place-items: center;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
+  color: var(--muted);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+
+  &:active {
+    cursor: grabbing;
   }
 `;
 
