@@ -1,8 +1,15 @@
 "use client";
 
 import styled from "@emotion/styled";
-import { Edit3, GripHorizontal, Plus, Save, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Edit3, GripHorizontal, Maximize2, Plus, Save, Trash2, X } from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent
+} from "react";
 
 import { getCopy } from "@/lib/client/i18n";
 import {
@@ -33,6 +40,11 @@ const sizeLabels: Record<StickyNoteSize, string> = {
   large: "L"
 };
 
+const NOTE_EDGE_PADDING = 12;
+const NOTE_MIN_WIDTH = 240;
+const NOTE_MIN_HEIGHT = 220;
+const NOTE_RESIZE_STEP = 24;
+
 function getNoteCopy(language: LanguageMode) {
   if (language === "en") {
     return {
@@ -48,6 +60,7 @@ function getNoteCopy(language: LanguageMode) {
       noteCount: "notes",
       open: "Open",
       closeNote: "Close note window",
+      resizeNote: "Resize note window",
       deleteConfirm: "Delete this note?"
     };
   }
@@ -65,6 +78,7 @@ function getNoteCopy(language: LanguageMode) {
     noteCount: "\uac1c",
     open: "\uc5f4\uae30",
     closeNote: "\uba54\ubaa8 \ucc3d \ub2eb\uae30",
+    resizeNote: "\uba54\ubaa8 \ucc3d \ud06c\uae30 \uc870\uc808",
     deleteConfirm: "\uc774 \uba54\ubaa8\ub97c \uc0ad\uc81c\ud560\uae4c\uc694?"
   };
 }
@@ -72,14 +86,29 @@ function getNoteCopy(language: LanguageMode) {
 function defaultNotePosition(index: number) {
   const x = 112 + (index % 5) * 32;
   const y = 116 + (index % 6) * 28;
-  return clampNotePosition(x, y, 320, 260);
+  return clampNotePosition(x, y, noteWidth("medium"), noteHeight("medium"));
 }
 
 function clampNotePosition(x: number, y: number, width: number, height: number) {
-  const padding = 12;
   return {
-    x: Math.min(Math.max(Math.round(x), padding), Math.max(padding, window.innerWidth - width - padding)),
-    y: Math.min(Math.max(Math.round(y), padding), Math.max(padding, window.innerHeight - height - padding))
+    x: Math.min(
+      Math.max(Math.round(x), NOTE_EDGE_PADDING),
+      Math.max(NOTE_EDGE_PADDING, window.innerWidth - width - NOTE_EDGE_PADDING)
+    ),
+    y: Math.min(
+      Math.max(Math.round(y), NOTE_EDGE_PADDING),
+      Math.max(NOTE_EDGE_PADDING, window.innerHeight - height - NOTE_EDGE_PADDING)
+    )
+  };
+}
+
+function clampNoteDimensions(width: number, height: number) {
+  const maxWidth = Math.max(NOTE_MIN_WIDTH, window.innerWidth - NOTE_EDGE_PADDING * 2);
+  const maxHeight = Math.max(NOTE_MIN_HEIGHT, window.innerHeight - NOTE_EDGE_PADDING * 2);
+
+  return {
+    width: Math.min(Math.max(Math.round(width), NOTE_MIN_WIDTH), maxWidth),
+    height: Math.min(Math.max(Math.round(height), NOTE_MIN_HEIGHT), maxHeight)
   };
 }
 
@@ -103,6 +132,10 @@ function noteHeight(size: StickyNoteSize) {
   return 300;
 }
 
+function noteDimensions(note: Pick<StickyNoteRecord, "height" | "size" | "width">) {
+  return clampNoteDimensions(note.width ?? noteWidth(note.size), note.height ?? noteHeight(note.size));
+}
+
 export function NotesDrawer({
   open,
   language,
@@ -116,10 +149,20 @@ export function NotesDrawer({
 }: NotesDrawerProps) {
   const text = getCopy(language);
   const noteText = getNoteCopy(language);
-  const dragRef = useRef<{ id: string; offsetX: number; offsetY: number; size: StickyNoteSize } | null>(null);
+  const dragRef = useRef<{ id: string; offsetX: number; offsetY: number; width: number; height: number } | null>(null);
+  const resizeRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    startWidth: number;
+    startHeight: number;
+    x: number;
+    y: number;
+  } | null>(null);
   const [scope, setScope] = useState<NoteScope>("global");
   const [notes, setNotes] = useState<StickyNoteRecord[]>([]);
   const [openNoteIds, setOpenNoteIds] = useState<string[]>([]);
+  const [menuVisible, setMenuVisible] = useState(true);
   const [savedNoteId, setSavedNoteId] = useState<string | null>(null);
   const documentTabDisabled = !documentHash;
   const storageHash = scope === "document" ? documentHash : undefined;
@@ -130,6 +173,7 @@ export function NotesDrawer({
       return;
     }
 
+    setMenuVisible(true);
     const nextScope = documentHash ? "document" : "global";
     setScope(nextScope);
     const loaded = loadStickyNotes(nextScope, documentHash);
@@ -161,14 +205,29 @@ export function NotesDrawer({
     }
 
     const onPointerMove = (event: PointerEvent) => {
+      const resize = resizeRef.current;
+      if (resize) {
+        const nextSize = clampNoteDimensions(
+          resize.startWidth + event.clientX - resize.startX,
+          resize.startHeight + event.clientY - resize.startY
+        );
+        const nextPosition = clampNotePosition(resize.x, resize.y, nextSize.width, nextSize.height);
+        setNotes((current) => {
+          const nextNotes = current.map((note) =>
+            note.id === resize.id ? { ...note, ...nextSize, ...nextPosition, updatedAt: new Date().toISOString() } : note
+          );
+          saveStickyNotes(scope, nextNotes, storageHash);
+          return nextNotes;
+        });
+        return;
+      }
+
       const drag = dragRef.current;
       if (!drag) {
         return;
       }
 
-      const width = noteWidth(drag.size);
-      const height = noteHeight(drag.size);
-      const next = clampNotePosition(event.clientX - drag.offsetX, event.clientY - drag.offsetY, width, height);
+      const next = clampNotePosition(event.clientX - drag.offsetX, event.clientY - drag.offsetY, drag.width, drag.height);
       setNotes((current) => {
         const nextNotes = current.map((note) => (note.id === drag.id ? { ...note, ...next } : note));
         saveStickyNotes(scope, nextNotes, storageHash);
@@ -178,6 +237,7 @@ export function NotesDrawer({
 
     const onPointerUp = () => {
       dragRef.current = null;
+      resizeRef.current = null;
     };
 
     window.addEventListener("pointermove", onPointerMove);
@@ -192,7 +252,8 @@ export function NotesDrawer({
     () => [...notes].sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt)),
     [notes]
   );
-  const openNotes = sortedNotes.filter((note) => openNoteIds.includes(note.id));
+  const noteById = useMemo(() => new Map(notes.map((note) => [note.id, note])), [notes]);
+  const openNotes = openNoteIds.map((id) => noteById.get(id)).filter((note): note is StickyNoteRecord => Boolean(note));
 
   const persist = (next: StickyNoteRecord[]) => {
     setNotes(next);
@@ -207,11 +268,14 @@ export function NotesDrawer({
     const note = createStickyNote("", {
       x: position.x,
       y: position.y,
+      width: noteWidth("medium"),
+      height: noteHeight("medium"),
       startPage: page,
       endPage: page
     });
     persist([note, ...notes]);
     setOpenNoteIds((current) => [note.id, ...current.filter((id) => id !== note.id)]);
+    setMenuVisible(false);
   };
 
   const updateNote = (id: string, updates: Partial<StickyNoteRecord>, touchUpdatedAt = true) => {
@@ -248,6 +312,15 @@ export function NotesDrawer({
     setOpenNoteIds((current) => current.filter((noteId) => noteId !== id));
   };
 
+  const closeMenuPanel = () => {
+    if (openNoteIds.length === 0) {
+      onClose();
+      return;
+    }
+
+    setMenuVisible(false);
+  };
+
   const saveNote = (note: StickyNoteRecord) => {
     const startPage = note.startPage ?? clampPage(currentPage);
     updateNote(note.id, scope === "document" ? { startPage, endPage: Math.max(startPage, clampPage(currentPage)) } : {});
@@ -259,7 +332,7 @@ export function NotesDrawer({
 
   const startNoteDrag = (event: ReactPointerEvent<HTMLElement>, note: StickyNoteRecord) => {
     const target = event.target as HTMLElement;
-    if (target.closest("button, input, textarea, select")) {
+    if (target.closest("button, input, textarea, select, [data-note-resize-handle]")) {
       return;
     }
 
@@ -268,13 +341,63 @@ export function NotesDrawer({
       return;
     }
 
+    const dimensions = noteDimensions(note);
     openNote(note.id);
     dragRef.current = {
       id: note.id,
       offsetX: event.clientX - rect.left,
       offsetY: event.clientY - rect.top,
-      size: note.size
+      width: dimensions.width,
+      height: dimensions.height
     };
+  };
+
+  const startNoteResize = (
+    event: ReactPointerEvent<HTMLElement>,
+    note: StickyNoteRecord,
+    position: { x: number; y: number },
+    dimensions: { width: number; height: number }
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    openNote(note.id);
+    resizeRef.current = {
+      id: note.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      startWidth: dimensions.width,
+      startHeight: dimensions.height,
+      x: position.x,
+      y: position.y
+    };
+  };
+
+  const resizeNoteFromKeyboard = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    note: StickyNoteRecord,
+    position: { x: number; y: number }
+  ) => {
+    const dimensions = noteDimensions(note);
+    const step = event.shiftKey ? NOTE_RESIZE_STEP * 2 : NOTE_RESIZE_STEP;
+    const delta =
+      event.key === "ArrowRight"
+        ? { width: step, height: 0 }
+        : event.key === "ArrowLeft"
+          ? { width: -step, height: 0 }
+          : event.key === "ArrowDown"
+            ? { width: 0, height: step }
+            : event.key === "ArrowUp"
+              ? { width: 0, height: -step }
+              : null;
+
+    if (!delta) {
+      return;
+    }
+
+    event.preventDefault();
+    const nextSize = clampNoteDimensions(dimensions.width + delta.width, dimensions.height + delta.height);
+    const nextPosition = clampNotePosition(position.x, position.y, nextSize.width, nextSize.height);
+    updateNote(note.id, { ...nextSize, ...nextPosition });
   };
 
   if (!open) {
@@ -283,7 +406,8 @@ export function NotesDrawer({
 
   return (
     <>
-      <NoteMenuPanel aria-label={text.notes}>
+      {menuVisible ? (
+        <NoteMenuPanel aria-label={text.notes}>
         <BoardHeader>
           <div>
             <strong>{text.notes}</strong>
@@ -293,7 +417,7 @@ export function NotesDrawer({
             <button type="button" onClick={() => addNote(scope === "document")} aria-label={text.addNote}>
               <Plus size={17} />
             </button>
-            <button type="button" onClick={onClose} aria-label={text.closeNotes}>
+            <button type="button" onClick={closeMenuPanel} aria-label={text.closeNotes}>
               <X size={17} />
             </button>
           </HeaderActions>
@@ -349,23 +473,31 @@ export function NotesDrawer({
             ))}
           </NoteList>
         )}
-      </NoteMenuPanel>
+        </NoteMenuPanel>
+      ) : null}
+      {!menuVisible && openNotes.length > 0 ? (
+        <MenuReopenButton type="button" onClick={() => setMenuVisible(true)} aria-label={text.openNotes} title={text.openNotes}>
+          <Plus size={17} />
+        </MenuReopenButton>
+      ) : null}
 
       {openNotes.map((note, index) => {
         const fallback = defaultNotePosition(index);
-        const width = noteWidth(note.size);
-        const height = noteHeight(note.size);
-        const position = clampNotePosition(note.x ?? fallback.x, note.y ?? fallback.y, width, height);
+        const dimensions = noteDimensions(note);
+        const position = clampNotePosition(note.x ?? fallback.x, note.y ?? fallback.y, dimensions.width, dimensions.height);
 
         return (
           <FloatingNote
             key={note.id}
             data-size={note.size}
+            onPointerDown={() => openNote(note.id)}
             style={{
               left: position.x,
               top: position.y,
+              width: dimensions.width,
+              height: dimensions.height,
               opacity: note.opacity,
-              zIndex: 70 + index
+              zIndex: 70 + openNotes.length - index
             }}
           >
             <FloatingNoteHeader>
@@ -390,7 +522,7 @@ export function NotesDrawer({
                     key={size}
                     type="button"
                     data-active={note.size === size}
-                    onClick={() => updateNote(note.id, { size })}
+                    onClick={() => updateNote(note.id, { size, width: noteWidth(size), height: noteHeight(size) })}
                   >
                     {sizeLabels[size]}
                   </button>
@@ -452,6 +584,7 @@ export function NotesDrawer({
 
             <textarea
               value={note.text}
+              autoFocus={index === 0 && !note.title.trim() && !note.text.trim()}
               placeholder={text.notePlaceholder}
               onChange={(event) => updateNote(note.id, { text: event.target.value })}
             />
@@ -462,6 +595,16 @@ export function NotesDrawer({
                 <span>{text.save}</span>
               </button>
             </NoteFooter>
+            <ResizeHandle
+              type="button"
+              data-note-resize-handle="true"
+              aria-label={noteText.resizeNote}
+              title={noteText.resizeNote}
+              onPointerDown={(event) => startNoteResize(event, note, position, dimensions)}
+              onKeyDown={(event) => resizeNoteFromKeyboard(event, note, position)}
+            >
+              <Maximize2 size={13} />
+            </ResizeHandle>
           </FloatingNote>
         );
       })}
@@ -531,6 +674,24 @@ const HeaderActions = styled.div`
     color: var(--text);
     cursor: pointer;
   }
+`;
+
+const MenuReopenButton = styled.button`
+  position: fixed;
+  z-index: 61;
+  top: calc(var(--reader-topbar-height, 64px) + 0.75rem);
+  right: 0.85rem;
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  color: var(--text);
+  box-shadow: 0 14px 38px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  backdrop-filter: blur(14px);
 `;
 
 const Tabs = styled.div`
@@ -651,8 +812,11 @@ const FloatingNote = styled.article`
   display: grid;
   grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
   width: 320px;
-  min-height: 300px;
-  max-height: min(72vh, 520px);
+  height: 300px;
+  min-width: ${NOTE_MIN_WIDTH}px;
+  min-height: ${NOTE_MIN_HEIGHT}px;
+  max-width: calc(100vw - ${NOTE_EDGE_PADDING * 2}px);
+  max-height: calc(100vh - ${NOTE_EDGE_PADDING * 2}px);
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   border-radius: 8px;
@@ -663,21 +827,26 @@ const FloatingNote = styled.article`
 
   &[data-size="small"] {
     width: 250px;
-    min-height: 220px;
+    height: 220px;
   }
 
   &[data-size="large"] {
     width: min(380px, calc(100vw - 1.5rem));
-    min-height: 390px;
+    height: 390px;
   }
 
   textarea {
+    grid-row: 5;
+    width: 100%;
     min-height: 0;
     resize: none;
+    overflow: auto;
     border: 0;
     background: transparent;
     color: var(--text);
     padding: 0.72rem;
+    font: inherit;
+    font-size: 0.93rem;
     line-height: 1.52;
     outline: none;
   }
@@ -831,12 +1000,13 @@ const PageRange = styled.div`
 `;
 
 const NoteFooter = styled.div`
+  grid-row: 6;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
-  padding: 0.42rem 0.5rem 0.48rem 0.75rem;
+  padding: 0.42rem 2.1rem 0.48rem 0.75rem;
 
   > span {
     min-width: 0;
@@ -860,6 +1030,29 @@ const NoteFooter = styled.div`
     cursor: pointer;
     font-size: 0.75rem;
     font-weight: 800;
+  }
+`;
+
+const ResizeHandle = styled.button`
+  position: absolute;
+  right: 0.35rem;
+  bottom: 0.34rem;
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: color-mix(in srgb, var(--muted) 82%, transparent);
+  cursor: nwse-resize;
+  touch-action: none;
+
+  &:hover,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--panel) 76%, transparent);
+    color: var(--text);
+    outline: none;
   }
 `;
 

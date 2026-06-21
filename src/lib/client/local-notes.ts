@@ -15,6 +15,8 @@ export type StickyNoteRecord = {
   opacity: number;
   x?: number;
   y?: number;
+  width?: number;
+  height?: number;
   startPage?: number;
   endPage?: number;
   createdAt: string;
@@ -25,6 +27,8 @@ type CreateStickyNoteOptions = {
   title?: string;
   x?: number;
   y?: number;
+  width?: number;
+  height?: number;
   startPage?: number;
   endPage?: number;
 };
@@ -90,6 +94,8 @@ export function createStickyNote(text = "", options: CreateStickyNoteOptions = {
     opacity: 0.92,
     x: normalizePosition(options.x),
     y: normalizePosition(options.y),
+    width: normalizeDimension(options.width),
+    height: normalizeDimension(options.height),
     startPage,
     endPage,
     createdAt: now,
@@ -117,6 +123,8 @@ function normalizeStickyNote(note: StickyNoteRecord): StickyNoteRecord {
     opacity: Math.min(Math.max(opacity, 0.45), 1),
     x: normalizePosition(note.x),
     y: normalizePosition(note.y),
+    width: normalizeDimension(note.width),
+    height: normalizeDimension(note.height),
     startPage,
     endPage: startPage && endPage ? Math.max(startPage, endPage) : endPage,
     createdAt: note.createdAt || new Date().toISOString(),
@@ -136,6 +144,15 @@ function normalizePage(page: unknown) {
 function normalizePosition(value: unknown) {
   const next = Number(value);
   if (!Number.isFinite(next)) {
+    return undefined;
+  }
+
+  return Math.round(next);
+}
+
+function normalizeDimension(value: unknown) {
+  const next = Number(value);
+  if (!Number.isFinite(next) || next < 1) {
     return undefined;
   }
 
