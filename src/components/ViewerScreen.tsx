@@ -14,6 +14,7 @@ import {
   List,
   MoreHorizontal,
   PanelRightOpen,
+  Search,
   Settings,
   StickyNote,
   X
@@ -21,6 +22,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getCopy } from "@/lib/client/i18n";
+import { downloadDocxDocument, downloadTextDocument } from "@/lib/client/document-export";
 import type { ReaderSettings } from "@/lib/client/settings";
 import type { HighlightColor, HighlightRecord, HighlightRange } from "@/lib/highlights/types";
 import type { MarkdownPage } from "@/lib/markdown/types";
@@ -294,6 +296,12 @@ export function ViewerScreen({
   const requestPdfExport = () => {
     setPrintRequestId((currentId) => currentId + 1);
   };
+  const requestDocxExport = () => {
+    downloadDocxDocument(title, pages);
+  };
+  const requestTextExport = () => {
+    downloadTextDocument(title, pages);
+  };
 
   return (
     <ViewerShell data-theme={settings.theme} data-menu-collapsed={menuCollapsed}>
@@ -324,6 +332,9 @@ export function ViewerScreen({
             >
               <Bookmark size={18} fill={bookmarked ? "currentColor" : "none"} />
             </BookmarkTopButton>
+            <button type="button" onClick={() => onOpenReaderTools("search")} aria-label={shortcutText.openSearch} title={shortcutText.search}>
+              <Search size={18} />
+            </button>
             <button type="button" onClick={() => setHelpOpen(true)} aria-label={shortcutText.openHelp} title={shortcutText.help}>
               <HelpCircle size={18} />
             </button>
@@ -342,6 +353,11 @@ export function ViewerScreen({
                     <PanelRightOpen size={16} />
                     <span>{shortcutText.readerTools}</span>
                     <kbd>T</kbd>
+                  </button>
+                  <button type="button" onClick={() => runAction(() => onOpenReaderTools("search"))}>
+                    <Search size={16} />
+                    <span>{shortcutText.searchDocument}</span>
+                    <kbd>Ctrl/⌘K</kbd>
                   </button>
                   <button type="button" onClick={() => runAction(onOpenNotes)}>
                     <StickyNote size={16} />
@@ -363,6 +379,14 @@ export function ViewerScreen({
                   <button type="button" onClick={() => runAction(requestPdfExport)}>
                     <FileDown size={16} />
                     <span>{shortcutText.exportPdf}</span>
+                  </button>
+                  <button type="button" onClick={() => runAction(requestDocxExport)}>
+                    <FileDown size={16} />
+                    <span>{shortcutText.exportDocx}</span>
+                  </button>
+                  <button type="button" onClick={() => runAction(requestTextExport)}>
+                    <FileDown size={16} />
+                    <span>{shortcutText.exportTxt}</span>
                   </button>
                   <button type="button" onClick={() => runAction(onOpenDocumentEditor)}>
                     <Edit3 size={16} />
@@ -583,11 +607,16 @@ const koShortcutText = {
   closeHelp: "\uB3C4\uC6C0\uB9D0 \uB2EB\uAE30",
   moreActions: "\uB354\uBCF4\uAE30",
   readerTools: "\uBB38\uC11C \uB3C4\uAD6C",
+  search: "\uAC80\uC0C9",
+  openSearch: "\uBB38\uC11C \uAC80\uC0C9 \uC5F4\uAE30",
+  searchDocument: "\uBB38\uC11C \uAC80\uC0C9",
   bookmarked: "\uC990\uACA8\uCC3E\uAE30\uB428",
   addBookmark: "\uD604\uC7AC \uD654\uBA74 \uC990\uACA8\uCC3E\uAE30",
   removeBookmark: "\uD604\uC7AC \uD654\uBA74 \uC990\uACA8\uCC3E\uAE30 \uD574\uC81C",
   bookmarkedPages: "\uC990\uACA8\uCC3E\uAE30\uD55C \uD654\uBA74 \uBCF4\uAE30",
   exportPdf: "PDF\uB85C \uC800\uC7A5",
+  exportDocx: "DOCX\uB85C \uC800\uC7A5",
+  exportTxt: "TXT\uB85C \uC800\uC7A5",
   bookmarkList: "\uC990\uACA8\uCC3E\uAE30 \uBAA9\uB85D",
   title: "\uB2E8\uCD95\uD0A4",
   hint: "\uC785\uB825\uCC3D\uC5D0 \uCEE4\uC11C\uAC00 \uC788\uC744 \uB54C\uB294 \uB2E8\uCD95\uD0A4\uAC00 \uAEBC\uC9D1\uB2C8\uB2E4.",
@@ -614,11 +643,16 @@ const enShortcutText = {
   closeHelp: "Close help",
   moreActions: "More actions",
   readerTools: "Document tools",
+  search: "Search",
+  openSearch: "Open document search",
+  searchDocument: "Search document",
   bookmarked: "Bookmarked",
   addBookmark: "Bookmark this screen",
   removeBookmark: "Remove bookmark",
   bookmarkedPages: "Bookmarked screens",
   exportPdf: "Save as PDF",
+  exportDocx: "Save as DOCX",
+  exportTxt: "Save as TXT",
   bookmarkList: "Bookmark list",
   title: "Shortcuts",
   hint: "Shortcuts are disabled while typing in an input.",
