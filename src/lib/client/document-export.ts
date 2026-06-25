@@ -9,9 +9,17 @@ type ZipEntry = {
   data: Uint8Array;
 };
 
+type DocxNode = DocxParagraph | DocxTable;
+
 type DocxParagraph = {
+  type: "paragraph";
   text: string;
   style?: "Title" | "Heading1" | "Heading2" | "Heading3" | "Code" | "BlockQuote" | "ListParagraph" | "TableText";
+};
+
+type DocxTable = {
+  type: "table";
+  rows: string[][];
 };
 
 export function downloadTextDocument(title: string, pages: MarkdownPage[]) {
@@ -27,23 +35,23 @@ export function buildPlainTextDocument(title: string, pages: MarkdownPage[]) {
   const trimmedTitle = title.trim();
 
   if (trimmedTitle) {
-    lines.push(trimmedTitle, "");
+    lines.push(trimmedTitle, underline(trimmedTitle, "="), "");
   }
 
   flattenPageBlocks(pages).forEach((block) => {
-    const text = blockToPlainText(block);
-    if (!text.trim()) {
+    const blockLines = blockToPlainTextLines(block);
+    if (blockLines.length === 0) {
       return;
     }
 
-    lines.push(text, "");
+    lines.push(...blockLines, "");
   });
 
   return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
 
 export function createDocxDocumentBlob(title: string, pages: MarkdownPage[]) {
-  const documentXml = buildDocumentXml(buildDocxParagraphs(title, pages));
+  const documentXml = buildDocumentXml(buildDocxNodes(title, pages));
   const now = new Date().toISOString();
 
   return createZipBlob(
@@ -72,28 +80,47 @@ export function createSafeExportFilename(title: string, extension: "txt" | "docx
   return `${safeBase}.${extension}`;
 }
 
-function buildDocxParagraphs(title: string, pages: MarkdownPage[]): DocxParagraph[] {
-  const paragraphs: DocxParagraph[] = [];
+function buildDocxNodes(title: string, pages: MarkdownPage[]): DocxNode[] {
+  const nodes: DocxNode[] = [];
   const trimmedTitle = title.trim();
 
   if (trimmedTitle) {
-    paragraphs.push({ text: trimmedTitle, style: "Title" });
+    nodes.push(paragraph(trimmedTitle, "Title"));
   }
 
   flattenPageBlocks(pages).forEach((block) => {
-    paragraphs.push(...blockToDocxParagraphs(block));
+    nodes.push(...blockToDocxNodes(block));
   });
 
-  return paragraphs.length > 0 ? paragraphs : [{ text: title || "Untitled", style: "Title" as const }];
+  return nodes.length > 0 ? nodes : [paragraph(title || "Untitled", "Title")];
 }
 
 function flattenPageBlocks(pages: MarkdownPage[]) {
   return pages.flatMap((page) => page.blocks);
 }
 
-function blockToPlainText(block: MarkdownBlock) {
+function blockToPlainTextLines(block: MarkdownBlock): string[] {
+  if (block.type === "heading") {
+    const text = block.text || stripMarkdownSyntax(block.raw);
+
+    if (!text) {
+      return [];
+    }
+
+    if (block.depth === 1) {
+      return [text, underline(text, "=")];
+    }
+
+    if (block.depth === 2) {
+      return [text, underline(text, "-")];
+    }
+
+    return [`### ${text}`];
+  }
+
   if (block.type === "code") {
-    return stripCodeFence(block.raw) || block.text;
+    const language = block.raw.match(/^```([^\n`]*)/)?.[1]?.trim() ?? "";
+    return [`\`\`\`${language}`, ...(stripCodeFence(block.raw) || block.text).split(/\r?\n/), "```"];
   }
 
   if (block.type === "list") {
@@ -104,36 +131,37 @@ function blockToPlainText(block: MarkdownBlock) {
           .replace(/^(\s*)[-*+]\s+/, "$1- ")
           .replace(/^(\s*)(\d+)[.)]\s+/, "$1$2. ")
           .trimEnd()
-      )
-      .join("\n");
+      );
   }
 
   if (block.type === "blockquote") {
     return block.raw
       .split(/\r?\n/)
       .map((line) => line.replace(/^\s*>\s?/, "").trimEnd())
-      .join("\n");
+      .filter((line) => line.trim())
+      .map((line) => `> ${line}`);
   }
 
   if (block.type === "table") {
-    return markdownTableRows(block.raw).join("\n");
+    return formatPlainTextTable(markdownTableData(block.raw));
   }
 
   if (block.type === "thematicBreak") {
-    return "-----";
+    return ["-----"];
   }
 
-  return block.text || stripMarkdownSyntax(block.raw);
+  const text = block.text || stripMarkdownSyntax(block.raw);
+  return text ? splitParagraphText(text) : [];
 }
 
-function blockToDocxParagraphs(block: MarkdownBlock): DocxParagraph[] {
+function blockToDocxNodes(block: MarkdownBlock): DocxNode[] {
   if (block.type === "heading") {
     const depth = Math.min(Math.max(block.depth ?? 3, 1), 3) as 1 | 2 | 3;
-    return [{ text: block.text || stripMarkdownSyntax(block.raw), style: `Heading${depth}` }];
+    return [paragraph(block.text || stripMarkdownSyntax(block.raw), `Heading${depth}`)];
   }
 
   if (block.type === "code") {
-    return splitLines(stripCodeFence(block.raw) || block.text).map((text) => ({ text, style: "Code" }));
+    return splitLines(stripCodeFence(block.raw) || block.text).map((text) => paragraph(text, "Code"));
   }
 
   if (block.type === "list") {
@@ -146,7 +174,7 @@ function blockToDocxParagraphs(block: MarkdownBlock): DocxParagraph[] {
           .trimEnd()
       )
       .filter((line) => line.trim())
-      .map((text) => ({ text, style: "ListParagraph" }));
+      .map((text) => paragraph(text, "ListParagraph"));
   }
 
   if (block.type === "blockquote") {
@@ -154,18 +182,27 @@ function blockToDocxParagraphs(block: MarkdownBlock): DocxParagraph[] {
       .split(/\r?\n/)
       .map((line) => line.replace(/^\s*>\s?/, "").trimEnd())
       .filter((line) => line.trim())
-      .map((text) => ({ text, style: "BlockQuote" }));
+      .map((text) => paragraph(text, "BlockQuote"));
   }
 
   if (block.type === "table") {
-    return markdownTableRows(block.raw).map((text) => ({ text, style: "TableText" }));
+    const rows = markdownTableData(block.raw);
+    return rows.length > 0 ? [{ type: "table", rows }] : [];
   }
 
   if (block.type === "thematicBreak") {
-    return [{ text: "-----" }];
+    return [paragraph("-----")];
   }
 
-  return splitParagraphText(block.text || stripMarkdownSyntax(block.raw)).map((text) => ({ text }));
+  return splitParagraphText(block.text || stripMarkdownSyntax(block.raw)).map((text) => paragraph(text));
+}
+
+function paragraph(text: string, style?: DocxParagraph["style"]): DocxParagraph {
+  return {
+    type: "paragraph",
+    text,
+    style
+  };
 }
 
 function splitParagraphText(text: string) {
@@ -190,7 +227,7 @@ function stripCodeFence(raw: string) {
     .replace(/\n?~~~$/, "");
 }
 
-function markdownTableRows(raw: string) {
+function markdownTableData(raw: string) {
   return raw
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -201,8 +238,37 @@ function markdownTableRows(raw: string) {
         .replace(/\|$/, "")
         .split("|")
         .map((cell) => cell.trim())
-        .join("\t")
     );
+}
+
+function formatPlainTextTable(rows: string[][]) {
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const columnCount = Math.max(...rows.map((row) => row.length));
+  const widths = Array.from({ length: columnCount }, (_, column) =>
+    Math.min(32, Math.max(...rows.map((row) => displayWidth(row[column] ?? ""))))
+  );
+  const divider = widths.map((width) => "-".repeat(Math.max(width, 3))).join("-+-");
+
+  return rows.flatMap((row, index) => {
+    const line = widths.map((width, column) => padCell(row[column] ?? "", width)).join(" | ");
+    return index === 0 && rows.length > 1 ? [line, divider] : [line];
+  });
+}
+
+function padCell(value: string, width: number) {
+  const overflowSafeValue = value.length > 32 ? `${value.slice(0, 29)}...` : value;
+  return `${overflowSafeValue}${" ".repeat(Math.max(0, width - displayWidth(overflowSafeValue)))}`;
+}
+
+function displayWidth(value: string) {
+  return Array.from(value).reduce((width, character) => width + (character.charCodeAt(0) > 0xff ? 2 : 1), 0);
+}
+
+function underline(text: string, character: "=" | "-") {
+  return character.repeat(Math.min(Math.max(displayWidth(text), 6), 80));
 }
 
 function stripMarkdownSyntax(raw: string) {
@@ -214,17 +280,63 @@ function stripMarkdownSyntax(raw: string) {
     .trim();
 }
 
-function buildDocumentXml(paragraphs: DocxParagraph[]) {
+function buildDocumentXml(nodes: DocxNode[]) {
   return xmlDeclaration(
     `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
-      `<w:body>${paragraphs.map(docxParagraphXml).join("")}${sectionPropertiesXml()}</w:body>` +
+      `<w:body>${nodes.map(docxNodeXml).join("")}${sectionPropertiesXml()}</w:body>` +
       `</w:document>`
   );
+}
+
+function docxNodeXml(node: DocxNode) {
+  return node.type === "table" ? docxTableXml(node) : docxParagraphXml(node);
 }
 
 function docxParagraphXml(paragraph: DocxParagraph) {
   const style = paragraph.style ? `<w:pPr><w:pStyle w:val="${paragraph.style}"/></w:pPr>` : "";
   return `<w:p>${style}<w:r>${docxTextXml(paragraph.text)}</w:r></w:p>`;
+}
+
+function docxTableXml(table: DocxTable) {
+  const columnCount = Math.max(...table.rows.map((row) => row.length), 1);
+  const cellWidth = Math.floor(9360 / columnCount);
+
+  return (
+    "<w:tbl>" +
+    "<w:tblPr>" +
+    '<w:tblW w:w="0" w:type="auto"/>' +
+    '<w:tblLook w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/>' +
+    "<w:tblBorders>" +
+    '<w:top w:val="single" w:sz="6" w:color="D5DAE2"/>' +
+    '<w:left w:val="single" w:sz="6" w:color="D5DAE2"/>' +
+    '<w:bottom w:val="single" w:sz="6" w:color="D5DAE2"/>' +
+    '<w:right w:val="single" w:sz="6" w:color="D5DAE2"/>' +
+    '<w:insideH w:val="single" w:sz="4" w:color="E5E7EB"/>' +
+    '<w:insideV w:val="single" w:sz="4" w:color="E5E7EB"/>' +
+    "</w:tblBorders>" +
+    "</w:tblPr>" +
+    table.rows.map((row, rowIndex) => docxTableRowXml(row, columnCount, cellWidth, rowIndex === 0)).join("") +
+    "</w:tbl>"
+  );
+}
+
+function docxTableRowXml(row: string[], columnCount: number, cellWidth: number, isHeader: boolean) {
+  const cells = Array.from({ length: columnCount }, (_, index) => row[index] ?? "");
+
+  return `<w:tr>${cells.map((cell) => docxTableCellXml(cell, cellWidth, isHeader)).join("")}</w:tr>`;
+}
+
+function docxTableCellXml(text: string, cellWidth: number, isHeader: boolean) {
+  return (
+    "<w:tc>" +
+    `<w:tcPr><w:tcW w:w="${cellWidth}" w:type="dxa"/>${
+      isHeader ? '<w:shd w:val="clear" w:color="auto" w:fill="F3F4F6"/>' : ""
+    }</w:tcPr>` +
+    `<w:p><w:pPr><w:pStyle w:val="TableText"/></w:pPr><w:r>${isHeader ? "<w:rPr><w:b/></w:rPr>" : ""}${docxTextXml(
+      text
+    )}</w:r></w:p>` +
+    "</w:tc>"
+  );
 }
 
 function docxTextXml(text: string) {
@@ -251,7 +363,7 @@ function sectionPropertiesXml() {
   return (
     "<w:sectPr>" +
     '<w:pgSz w:w="11906" w:h="16838"/>' +
-    '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>' +
+    '<w:pgMar w:top="1280" w:right="1320" w:bottom="1280" w:left="1320" w:header="720" w:footer="720" w:gutter="0"/>' +
     "</w:sectPr>"
   );
 }
@@ -314,16 +426,66 @@ function appPropertiesXml() {
 function stylesXml() {
   return xmlDeclaration(
     '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-      styleXml("Normal", "Normal", { fontSize: 22 }) +
-      styleXml("Title", "Title", { basedOn: "Normal", fontSize: 36, bold: true, spaceAfter: 320 }) +
-      styleXml("Heading1", "heading 1", { basedOn: "Normal", fontSize: 32, bold: true, spaceBefore: 360, spaceAfter: 160 }) +
-      styleXml("Heading2", "heading 2", { basedOn: "Normal", fontSize: 28, bold: true, spaceBefore: 280, spaceAfter: 140 }) +
-      styleXml("Heading3", "heading 3", { basedOn: "Normal", fontSize: 24, bold: true, spaceBefore: 220, spaceAfter: 120 }) +
-      styleXml("Code", "Code", { basedOn: "Normal", fontSize: 19, font: "Consolas", spaceAfter: 80 }) +
-      styleXml("BlockQuote", "Block Quote", { basedOn: "Normal", italic: true, indentLeft: 360, spaceAfter: 120 }) +
+      docDefaultsXml() +
+      styleXml("Normal", "Normal", { fontSize: 22, line: 360, spaceAfter: 160 }) +
+      styleXml("Title", "Title", { basedOn: "Normal", fontSize: 40, bold: true, color: "111827", spaceAfter: 360 }) +
+      styleXml("Heading1", "heading 1", {
+        basedOn: "Normal",
+        fontSize: 32,
+        bold: true,
+        color: "111827",
+        keepNext: true,
+        spaceBefore: 360,
+        spaceAfter: 160,
+        borderBottom: "D1D5DB"
+      }) +
+      styleXml("Heading2", "heading 2", {
+        basedOn: "Normal",
+        fontSize: 27,
+        bold: true,
+        color: "1F2937",
+        keepNext: true,
+        spaceBefore: 280,
+        spaceAfter: 120
+      }) +
+      styleXml("Heading3", "heading 3", {
+        basedOn: "Normal",
+        fontSize: 23,
+        bold: true,
+        color: "374151",
+        keepNext: true,
+        spaceBefore: 220,
+        spaceAfter: 100
+      }) +
+      styleXml("Code", "Code", {
+        basedOn: "Normal",
+        fontSize: 19,
+        font: "Consolas",
+        shading: "F3F4F6",
+        color: "111827",
+        indentLeft: 220,
+        spaceAfter: 0
+      }) +
+      styleXml("BlockQuote", "Block Quote", {
+        basedOn: "Normal",
+        italic: true,
+        color: "4B5563",
+        borderLeft: "9CA3AF",
+        indentLeft: 340,
+        spaceAfter: 120
+      }) +
       styleXml("ListParagraph", "List Paragraph", { basedOn: "Normal", indentLeft: 360, spaceAfter: 80 }) +
-      styleXml("TableText", "Table Text", { basedOn: "Normal", fontSize: 20, spaceAfter: 80 }) +
+      styleXml("TableText", "Table Text", { basedOn: "Normal", fontSize: 20, line: 300, spaceAfter: 60 }) +
       "</w:styles>"
+  );
+}
+
+function docDefaultsXml() {
+  return (
+    "<w:docDefaults><w:rPrDefault><w:rPr>" +
+    '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Malgun Gothic"/>' +
+    '<w:color w:val="111827"/>' +
+    "</w:rPr></w:rPrDefault></w:docDefaults>"
   );
 }
 
@@ -336,25 +498,48 @@ function styleXml(
     fontSize?: number;
     bold?: boolean;
     italic?: boolean;
+    color?: string;
+    shading?: string;
+    borderLeft?: string;
+    borderBottom?: string;
+    keepNext?: boolean;
     indentLeft?: number;
+    line?: number;
     spaceBefore?: number;
     spaceAfter?: number;
   }
 ) {
   const basedOn = options.basedOn ? `<w:basedOn w:val="${options.basedOn}"/>` : "";
   const paragraphProperties =
-    options.indentLeft || options.spaceBefore || options.spaceAfter
-      ? `<w:pPr>${options.indentLeft ? `<w:ind w:left="${options.indentLeft}"/>` : ""}${
-          options.spaceBefore || options.spaceAfter
-            ? `<w:spacing w:before="${options.spaceBefore ?? 0}" w:after="${options.spaceAfter ?? 0}"/>`
+    options.indentLeft ||
+    options.spaceBefore ||
+    options.spaceAfter ||
+    options.line ||
+    options.shading ||
+    options.borderLeft ||
+    options.borderBottom ||
+    options.keepNext
+      ? `<w:pPr>${options.keepNext ? "<w:keepNext/>" : ""}${options.indentLeft ? `<w:ind w:left="${options.indentLeft}"/>` : ""}${
+          options.spaceBefore || options.spaceAfter || options.line
+            ? `<w:spacing w:before="${options.spaceBefore ?? 0}" w:after="${options.spaceAfter ?? 0}"${
+                options.line ? ` w:line="${options.line}" w:lineRule="auto"` : ""
+              }/>`
+            : ""
+        }${options.shading ? `<w:shd w:val="clear" w:color="auto" w:fill="${options.shading}"/>` : ""}${
+          options.borderLeft || options.borderBottom
+            ? `<w:pBdr>${
+                options.borderLeft ? `<w:left w:val="single" w:sz="12" w:space="6" w:color="${options.borderLeft}"/>` : ""
+              }${options.borderBottom ? `<w:bottom w:val="single" w:sz="6" w:space="4" w:color="${options.borderBottom}"/>` : ""}</w:pBdr>`
             : ""
         }</w:pPr>`
       : "";
   const runProperties =
-    options.font || options.fontSize || options.bold || options.italic
-      ? `<w:rPr>${options.font ? `<w:rFonts w:ascii="${options.font}" w:hAnsi="${options.font}" w:eastAsia="${options.font}"/>` : ""}${
-          options.bold ? "<w:b/>" : ""
-        }${options.italic ? "<w:i/>" : ""}${options.fontSize ? `<w:sz w:val="${options.fontSize}"/>` : ""}</w:rPr>`
+    options.font || options.fontSize || options.bold || options.italic || options.color
+      ? `<w:rPr>${
+          options.font ? `<w:rFonts w:ascii="${options.font}" w:hAnsi="${options.font}" w:eastAsia="${options.font}"/>` : ""
+        }${options.bold ? "<w:b/>" : ""}${options.italic ? "<w:i/>" : ""}${
+          options.color ? `<w:color w:val="${options.color}"/>` : ""
+        }${options.fontSize ? `<w:sz w:val="${options.fontSize}"/>` : ""}</w:rPr>`
       : "";
 
   return (

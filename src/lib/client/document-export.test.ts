@@ -9,18 +9,28 @@ describe("document export", () => {
       page([
         block("h1", "heading", "# 시작", "시작", 1),
         block("p1", "paragraph", "Hello **world**", "Hello world"),
+        block("table", "table", "| A | B |\n| --- | --- |\n| left | right |", "A B left right"),
         block("code", "code", "```ts\nconsole.log('ok')\n```", "console.log('ok')")
       ])
     ]);
 
     expect(text).toContain("Guide");
+    expect(text).toContain("=====");
     expect(text).toContain("시작");
+    expect(text).toContain("A    | B");
+    expect(text).toContain("-----+------");
     expect(text).toContain("Hello world");
+    expect(text).toContain("```ts");
     expect(text).toContain("console.log('ok')");
   });
 
   it("creates a docx zip with document parts", async () => {
-    const blob = createDocxDocumentBlob("Guide", [page([block("p1", "paragraph", "Hello", "Hello")])]);
+    const blob = createDocxDocumentBlob("Guide", [
+      page([
+        block("p1", "paragraph", "Hello", "Hello"),
+        block("table", "table", "| A | B |\n| --- | --- |\n| left | right |", "A B left right")
+      ])
+    ]);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const decoded = new TextDecoder().decode(bytes);
 
@@ -29,6 +39,9 @@ describe("document export", () => {
     expect(decoded).toContain("[Content_Types].xml");
     expect(decoded).toContain("word/document.xml");
     expect(decoded).toContain("<w:t xml:space=\"preserve\">Hello</w:t>");
+    expect(decoded).toContain("<w:tbl>");
+    expect(decoded).toContain("w:styleId=\"Title\"");
+    expect(decoded).toContain("w:styleId=\"Code\"");
   });
 
   it("sanitizes export filenames", () => {

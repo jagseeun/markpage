@@ -73,8 +73,13 @@ export function PrintExportDocument({
       {pages.map((page) => (
         <PrintPage key={`${printRequestId}-${page.index}`}>
           <PrintHeader>
-            <strong>{title}</strong>
-            <span>{page.title}</span>
+            <PrintHeaderTitle>
+              <strong>{title}</strong>
+              <span>{page.title}</span>
+            </PrintHeaderTitle>
+            <PrintHeaderMeta>
+              {page.index} / {pages.length}
+            </PrintHeaderMeta>
           </PrintHeader>
           <PrintContent
             ref={(element) => {
@@ -90,7 +95,10 @@ export function PrintExportDocument({
             <MarkdownContent markdown={page.markdown} theme="light" />
           </PrintContent>
           <PrintFooter>
-            {page.index} / {pages.length}
+            <span>MarkPage</span>
+            <span>
+              {page.index} / {pages.length}
+            </span>
           </PrintFooter>
         </PrintPage>
       ))}
@@ -198,35 +206,143 @@ const PrintPage = styled.section`
 
 const PrintHeader = styled.header`
   display: grid;
-  gap: 0.12rem;
-  border-bottom: 1px solid #d7dce5;
-  padding: 0 0 0.65rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 1rem;
+  border-bottom: 1px solid #cfd6df;
+  padding: 0 0 0.75rem;
+`;
+
+const PrintHeaderTitle = styled.div`
+  min-width: 0;
 
   strong {
+    display: block;
+    overflow: hidden;
+    color: #111827;
     font-size: 0.92rem;
+    font-weight: 850;
     line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   span {
-    color: #5d6674;
+    display: block;
+    overflow: hidden;
+    margin-top: 0.1rem;
+    color: #667085;
     font-size: 0.78rem;
     line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
+`;
+
+const PrintHeaderMeta = styled.span`
+  color: #667085;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0;
+  white-space: nowrap;
 `;
 
 const PrintContent = styled.article`
   min-width: 0;
-  padding: 0.9rem 0 1rem;
+  padding: 1rem 0 1.1rem;
   color: #111318;
-  line-height: 1.62;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.64;
+
+  h1,
+  h2,
+  h3 {
+    color: #111827;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  h1 {
+    margin-top: 0.2rem;
+    margin-bottom: 0.72rem;
+    padding-bottom: 0.34rem;
+    border-bottom: 1px solid #d5dbe5;
+    font-size: 1.72em;
+    letter-spacing: 0;
+  }
+
+  h2 {
+    margin-top: 1.4rem;
+    margin-bottom: 0.55rem;
+    font-size: 1.34em;
+  }
+
+  h3 {
+    margin-top: 1.05rem;
+    margin-bottom: 0.45rem;
+    color: #374151;
+    font-size: 1.08em;
+  }
+
+  p,
+  li {
+    color: #202631;
+  }
+
+  ul,
+  ol {
+    padding-left: 1.28rem;
+  }
+
+  li + li {
+    margin-top: 0.2rem;
+  }
 
   .code-block-toolbar button {
     display: none;
   }
 
+  .code-block-shell {
+    border: 1px solid #d4dae4;
+    border-left: 4px solid #98a2b3;
+    background: #f7f8fa;
+    box-shadow: none;
+  }
+
+  .code-block-toolbar {
+    background: #eef1f5;
+  }
+
   .code-block-scroll {
     max-height: none;
     overflow: visible;
+  }
+
+  blockquote {
+    border-left: 4px solid #98a2b3;
+    background: #f7f8fa;
+    color: #4b5563;
+    margin-right: 0;
+    padding: 0.6rem 0.8rem;
+  }
+
+  table {
+    width: 100%;
+    border: 1px solid #d6dce5;
+    font-size: 0.9em;
+  }
+
+  th {
+    background: #f2f4f7;
+    color: #111827;
+    font-weight: 850;
+  }
+
+  th,
+  td {
+    border-color: #d6dce5;
+    padding: 0.42rem 0.54rem;
+    vertical-align: top;
   }
 
   .code-block-shell,
@@ -262,9 +378,13 @@ const PrintContent = styled.article`
 `;
 
 const PrintFooter = styled.footer`
-  border-top: 1px solid #d7dce5;
-  color: #5d6674;
-  padding: 0.45rem 0 0;
-  text-align: right;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-top: 1px solid #cfd6df;
+  color: #667085;
+  padding: 0.48rem 0 0;
   font-size: 0.75rem;
+  font-weight: 750;
 `;
