@@ -545,14 +545,12 @@ export function ViewerScreen({
           </OutlinePeekPanel>
           <OutlinePeekHandle
             type="button"
-            onClick={(event) =>
+            onClick={(event) => {
               setOutlinePeekOpen((open) => {
-                if (open) {
-                  event.currentTarget.blur();
-                }
                 return !open;
-              })
-            }
+              });
+              event.currentTarget.blur();
+            }}
             aria-label={outlinePeekOpen ? shortcutText.hideOutlinePeek : shortcutText.showOutlinePeek}
           >
             <ListTree size={18} />
@@ -1206,7 +1204,6 @@ const OutlinePeek = styled.nav`
   transition: transform 180ms ease;
 
   &:hover,
-  &:focus-within,
   &[data-open="true"] {
     transform: translateX(0);
   }
