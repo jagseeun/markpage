@@ -1190,14 +1190,16 @@ const ProgressBar = styled.div`
 `;
 
 const OutlinePeek = styled.nav`
+  --outline-panel-width: clamp(232px, 32vw, 276px);
+
   position: fixed;
   top: calc(var(--reader-topbar-height, 64px) + 0.85rem);
   bottom: 1rem;
   left: 0;
   z-index: 28;
   display: grid;
-  grid-template-columns: minmax(0, 276px) 42px;
-  width: 318px;
+  grid-template-columns: minmax(0, var(--outline-panel-width)) 42px;
+  width: calc(var(--outline-panel-width) + 42px);
   max-height: calc(100vh - var(--reader-topbar-height, 64px) - 1.85rem);
   color: var(--text);
   transform: translateX(calc(-100% + 42px));
@@ -1209,7 +1211,11 @@ const OutlinePeek = styled.nav`
     transform: translateX(0);
   }
 
-  @media (max-width: 1080px) {
+  @media (max-width: 760px) {
+    --outline-panel-width: min(244px, calc(100vw - 50px));
+  }
+
+  @media (max-width: 540px) {
     display: none;
   }
 `;
