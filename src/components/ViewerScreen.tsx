@@ -166,10 +166,7 @@ export function ViewerScreen({
 
   const scheduleOutlinePeekClose = useCallback(() => {
     clearOutlineCloseTimer();
-    outlineCloseTimerRef.current = window.setTimeout(() => {
-      setOutlinePeekOpen(false);
-      outlineCloseTimerRef.current = null;
-    }, 700);
+    setOutlinePeekOpen(false);
   }, [clearOutlineCloseTimer]);
 
   useEffect(() => clearOutlineCloseTimer, [clearOutlineCloseTimer]);
@@ -391,23 +388,7 @@ export function ViewerScreen({
           <button type="button" onClick={onBackHome} aria-label={text.backHome}>
             <Home size={18} />
           </button>
-          <TitleBlock
-            tabIndex={outline.length > 0 ? 0 : undefined}
-            role={outline.length > 0 ? "button" : undefined}
-            aria-label={outline.length > 0 ? shortcutText.showOutlinePeek : undefined}
-            data-outline-available={outline.length > 0}
-            onClick={openOutlinePeek}
-            onFocus={openOutlinePeek}
-            onBlur={scheduleOutlinePeekClose}
-            onMouseEnter={openOutlinePeek}
-            onMouseLeave={scheduleOutlinePeekClose}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                openOutlinePeek();
-              }
-            }}
-          >
+          <TitleBlock>
             <strong>{title}</strong>
             <TitleMeta>
               <span>{current?.title ?? text.untitled}</span>
@@ -509,10 +490,12 @@ export function ViewerScreen({
           data-reader-interactive="true"
           data-open={outlinePeekOpen}
           aria-label={shortcutText.outline}
-          onMouseEnter={openOutlinePeek}
           onMouseLeave={scheduleOutlinePeekClose}
-          onFocus={openOutlinePeek}
-          onBlur={scheduleOutlinePeekClose}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              scheduleOutlinePeekClose();
+            }
+          }}
         >
           <OutlinePeekPanel>
             <OutlinePeekHeader>
@@ -545,6 +528,8 @@ export function ViewerScreen({
           </OutlinePeekPanel>
           <OutlinePeekHandle
             type="button"
+            onMouseEnter={openOutlinePeek}
+            onFocus={openOutlinePeek}
             onClick={(event) => {
               setOutlinePeekOpen((open) => {
                 return !open;
@@ -917,16 +902,6 @@ const TopBar = styled.header`
 const TitleBlock = styled.div`
   min-width: 0;
 
-  &[data-outline-available="true"] {
-    border-radius: 8px;
-    cursor: pointer;
-  }
-
-  &[data-outline-available="true"]:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--accent) 56%, transparent);
-    outline-offset: 4px;
-  }
-
   strong,
   span {
     display: block;
@@ -1203,7 +1178,6 @@ const OutlinePeek = styled.nav`
   transform: translateX(calc(-100% + 42px));
   transition: transform 180ms ease;
 
-  &:hover,
   &[data-open="true"] {
     transform: translateX(0);
   }
