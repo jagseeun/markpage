@@ -12,6 +12,7 @@ import {
   HelpCircle,
   Home,
   List,
+  ListTree,
   MoreHorizontal,
   PanelRightOpen,
   Search,
@@ -58,6 +59,13 @@ type ViewerScreenProps = {
   onDeleteHighlight: (highlightId: string) => void;
 };
 
+type OutlinePeekEntry = {
+  id: string;
+  title: string;
+  depth: number;
+  page: number;
+};
+
 export function ViewerScreen({
   title,
   pages,
@@ -81,15 +89,32 @@ export function ViewerScreen({
 }: ViewerScreenProps) {
   const text = getCopy(settings.language);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const outlineListRef = useRef<HTMLDivElement | null>(null);
   const suppressPageClickUntilRef = useRef(0);
   const restoredScrollKeyRef = useRef<string>();
+  const outlineCloseTimerRef = useRef<number | null>(null);
   const [menuCollapsed, setMenuCollapsed] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [outlinePeekOpen, setOutlinePeekOpen] = useState(false);
   const [printRequestId, setPrintRequestId] = useState(0);
   const current = pages[Math.max(0, currentPage - 1)] ?? pages[0];
   const shortcutText = settings.language === "ko" ? koShortcutText : enShortcutText;
   const progress = pages.length > 0 ? Math.round((currentPage / pages.length) * 100) : 0;
+  const outline = useMemo<OutlinePeekEntry[]>(
+    () =>
+      pages.flatMap((page) =>
+        page.blocks
+          .filter((block) => block.type === "heading" && (block.depth ?? 7) <= 3)
+          .map((block) => ({
+            id: block.id,
+            title: block.text || block.raw.replace(/^#+\s*/, "") || text.untitled,
+            depth: block.depth ?? 3,
+            page: page.index
+          }))
+      ),
+    [pages, text.untitled]
+  );
   const highlightsByPage = useMemo(() => {
     const grouped = new Map<number, HighlightRecord[]>();
     highlights.forEach((highlight) => {
@@ -110,6 +135,58 @@ export function ViewerScreen({
   const go = useCallback((delta: number) => {
     onPageChange(clampPage(currentPage + delta, pages.length));
   }, [currentPage, onPageChange, pages.length]);
+
+  const jumpToPage = useCallback((page: number) => {
+    const nextPage = clampPage(page, pages.length);
+    onPageChange(nextPage);
+
+    if (settings.viewMode === "scroll") {
+      window.requestAnimationFrame(() => {
+        scrollRef.current?.querySelector<HTMLElement>(`[data-page-index="${nextPage}"]`)?.scrollIntoView({
+          behavior: "smooth",
+          block: "start"
+        });
+      });
+    }
+  }, [onPageChange, pages.length, settings.viewMode]);
+
+  const clearOutlineCloseTimer = useCallback(() => {
+    if (outlineCloseTimerRef.current !== null) {
+      window.clearTimeout(outlineCloseTimerRef.current);
+      outlineCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const openOutlinePeek = useCallback(() => {
+    clearOutlineCloseTimer();
+    if (outline.length > 0) {
+      setOutlinePeekOpen(true);
+    }
+  }, [clearOutlineCloseTimer, outline.length]);
+
+  const scheduleOutlinePeekClose = useCallback(() => {
+    clearOutlineCloseTimer();
+    outlineCloseTimerRef.current = window.setTimeout(() => {
+      setOutlinePeekOpen(false);
+      outlineCloseTimerRef.current = null;
+    }, 700);
+  }, [clearOutlineCloseTimer]);
+
+  useEffect(() => clearOutlineCloseTimer, [clearOutlineCloseTimer]);
+
+  useEffect(() => {
+    if (!outlinePeekOpen) {
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      outlineListRef.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({
+        block: "nearest"
+      });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [currentPage, outlinePeekOpen]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -314,7 +391,23 @@ export function ViewerScreen({
           <button type="button" onClick={onBackHome} aria-label={text.backHome}>
             <Home size={18} />
           </button>
-          <TitleBlock>
+          <TitleBlock
+            tabIndex={outline.length > 0 ? 0 : undefined}
+            role={outline.length > 0 ? "button" : undefined}
+            aria-label={outline.length > 0 ? shortcutText.showOutlinePeek : undefined}
+            data-outline-available={outline.length > 0}
+            onClick={openOutlinePeek}
+            onFocus={openOutlinePeek}
+            onBlur={scheduleOutlinePeekClose}
+            onMouseEnter={openOutlinePeek}
+            onMouseLeave={scheduleOutlinePeekClose}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                openOutlinePeek();
+              }
+            }}
+          >
             <strong>{title}</strong>
             <TitleMeta>
               <span>{current?.title ?? text.untitled}</span>
@@ -410,6 +503,62 @@ export function ViewerScreen({
       <ProgressBar>
         <span style={{ width: `${progress}%` }} />
       </ProgressBar>
+
+      {outline.length > 0 ? (
+        <OutlinePeek
+          data-reader-interactive="true"
+          data-open={outlinePeekOpen}
+          aria-label={shortcutText.outline}
+          onMouseEnter={openOutlinePeek}
+          onMouseLeave={scheduleOutlinePeekClose}
+          onFocus={openOutlinePeek}
+          onBlur={scheduleOutlinePeekClose}
+        >
+          <OutlinePeekPanel>
+            <OutlinePeekHeader>
+              <ListTree size={16} />
+              <div>
+                <strong>{shortcutText.outline}</strong>
+                <span>{current?.title ?? text.untitled}</span>
+              </div>
+            </OutlinePeekHeader>
+            <OutlinePeekList ref={outlineListRef}>
+              {outline.map((entry) => (
+                <OutlinePeekButton
+                  key={entry.id}
+                  type="button"
+                  $depth={entry.depth}
+                  data-active={entry.page === currentPage}
+                  onClick={(event) => {
+                    jumpToPage(entry.page);
+                    setOutlinePeekOpen(false);
+                    event.currentTarget.blur();
+                  }}
+                >
+                  <span>{entry.title}</span>
+                  <small>
+                    {text.page} {entry.page}
+                  </small>
+                </OutlinePeekButton>
+              ))}
+            </OutlinePeekList>
+          </OutlinePeekPanel>
+          <OutlinePeekHandle
+            type="button"
+            onClick={(event) =>
+              setOutlinePeekOpen((open) => {
+                if (open) {
+                  event.currentTarget.blur();
+                }
+                return !open;
+              })
+            }
+            aria-label={outlinePeekOpen ? shortcutText.hideOutlinePeek : shortcutText.showOutlinePeek}
+          >
+            <ListTree size={18} />
+          </OutlinePeekHandle>
+        </OutlinePeek>
+      ) : null}
 
       {settings.viewMode === "paged" ? (
         <PagedViewport
@@ -607,6 +756,9 @@ const koShortcutText = {
   closeHelp: "\uB3C4\uC6C0\uB9D0 \uB2EB\uAE30",
   moreActions: "\uB354\uBCF4\uAE30",
   readerTools: "\uBB38\uC11C \uB3C4\uAD6C",
+  outline: "\uBAA9\uCC28",
+  showOutlinePeek: "\uBAA9\uCC28 \uBCF4\uAE30",
+  hideOutlinePeek: "\uBAA9\uCC28 \uC811\uAE30",
   search: "\uAC80\uC0C9",
   openSearch: "\uBB38\uC11C \uAC80\uC0C9 \uC5F4\uAE30",
   searchDocument: "\uBB38\uC11C \uAC80\uC0C9",
@@ -643,6 +795,9 @@ const enShortcutText = {
   closeHelp: "Close help",
   moreActions: "More actions",
   readerTools: "Document tools",
+  outline: "Outline",
+  showOutlinePeek: "Show outline",
+  hideOutlinePeek: "Hide outline",
   search: "Search",
   openSearch: "Open document search",
   searchDocument: "Search document",
@@ -763,6 +918,16 @@ const TopBar = styled.header`
 
 const TitleBlock = styled.div`
   min-width: 0;
+
+  &[data-outline-available="true"] {
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  &[data-outline-available="true"]:focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--accent) 56%, transparent);
+    outline-offset: 4px;
+  }
 
   strong,
   span {
@@ -1021,6 +1186,143 @@ const ProgressBar = styled.div`
     height: 100%;
     background: var(--accent);
     transition: width 180ms ease;
+  }
+`;
+
+const OutlinePeek = styled.nav`
+  position: fixed;
+  top: calc(var(--reader-topbar-height, 64px) + 0.85rem);
+  bottom: 1rem;
+  left: 0;
+  z-index: 28;
+  display: grid;
+  grid-template-columns: minmax(0, 276px) 42px;
+  width: 318px;
+  max-height: calc(100vh - var(--reader-topbar-height, 64px) - 1.85rem);
+  color: var(--text);
+  transform: translateX(calc(-100% + 42px));
+  transition: transform 180ms ease;
+
+  &:hover,
+  &:focus-within,
+  &[data-open="true"] {
+    transform: translateX(0);
+  }
+
+  @media (max-width: 1080px) {
+    display: none;
+  }
+`;
+
+const OutlinePeekPanel = styled.div`
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18);
+  backdrop-filter: blur(16px);
+`;
+
+const OutlinePeekHeader = styled.div`
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 48px;
+  border-bottom: 1px solid var(--line);
+  padding: 0.65rem 0.75rem;
+
+  div {
+    min-width: 0;
+  }
+
+  strong,
+  span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  strong {
+    font-size: 0.86rem;
+  }
+
+  span {
+    margin-top: 0.1rem;
+    color: var(--muted);
+    font-size: 0.76rem;
+  }
+`;
+
+const OutlinePeekList = styled.div`
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.45rem;
+`;
+
+const OutlinePeekButton = styled.button<{ $depth: number }>`
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  padding: 0.4rem 0.48rem 0.4rem ${({ $depth }) => 0.48 + Math.max(0, $depth - 1) * 0.65}rem;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover,
+  &[data-active="true"] {
+    background: var(--accent-soft);
+  }
+
+  &[data-active="true"] {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  }
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: ${({ $depth }) => ($depth === 1 ? "0.86rem" : $depth === 2 ? "0.82rem" : "0.78rem")};
+    font-weight: ${({ $depth }) => ($depth === 1 ? 850 : $depth === 2 ? 760 : 650)};
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+`;
+
+const OutlinePeekHandle = styled.button`
+  align-self: start;
+  display: inline-grid;
+  width: 42px;
+  height: 48px;
+  place-items: center;
+  margin-top: 0.35rem;
+  border: 1px solid var(--line);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text);
+  cursor: pointer;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(14px);
+
+  &:hover {
+    background: var(--accent-soft);
   }
 `;
 
